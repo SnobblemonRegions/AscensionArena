@@ -17,7 +17,6 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.IntStream;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -46,7 +45,7 @@ final class ArenaWeb {
     private ArenaWeb() {}
 
     static void register() {
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> VIEWS.remove(handler.getPlayer().getUUID()));
+        com.ascensionlib.Departures.onLeave((server, player) -> VIEWS.remove(player.getUUID()));
         on("ready", (p, v, o) -> {});
         on("league", (p, v, o) -> {
             v.league = true;

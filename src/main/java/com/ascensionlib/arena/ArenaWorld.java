@@ -102,9 +102,9 @@ final class ArenaWorld {
             if (here(world) && ArenaFight.stray(entity)) world.getServer().execute(entity::discard);
         });
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> server.execute(() -> joined(handler.getPlayer())));
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
-            WAITING.remove(handler.getPlayer().getUUID());
-            AT_GATE.remove(handler.getPlayer().getUUID());
+        com.ascensionlib.Departures.onLeave((server, player) -> {
+            WAITING.remove(player.getUUID());
+            AT_GATE.remove(player.getUUID());
         });
         ServerTickEvents.END_SERVER_TICK.register(ArenaWorld::tick);
         ServerLifecycleEvents.SERVER_STOPPING.register(ArenaWorld::finishGround);

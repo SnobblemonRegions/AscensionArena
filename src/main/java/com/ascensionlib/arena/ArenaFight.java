@@ -34,7 +34,6 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
@@ -115,8 +114,8 @@ final class ArenaFight {
             for (var fight : List.copyOf(FIGHTS.values())) fight.close();
         });
         // leaving in the middle of a fight loses it, or nobody would ever lose a heart; the server stopping does not
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
-            var fight = FIGHTS.get(handler.getPlayer().getUUID());
+        com.ascensionlib.Departures.onLeave((server, player) -> {
+            var fight = FIGHTS.get(player.getUUID());
             if (fight == null || stopping) return;
             if (fight.battle != null && fight.end == End.NONE && fight.sinceEnd <= DROPPED) fight.end = End.LOST;
             fight.settle();
