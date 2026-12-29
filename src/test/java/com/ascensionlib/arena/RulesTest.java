@@ -71,4 +71,14 @@ class RulesTest {
             }
         }
     }
+
+    @Test void theHostDecidesWhetherOthersMayWatchAndNoOtherRuleChangesThat() {
+        assertTrue(Rules.LOBBY.watch() && Rules.NORMAL.watch() && Rules.DRAFT_RANKED.watch());
+        var closed = Rules.LOBBY.with("watch", "no");
+        assertFalse(closed.watch());
+        for (var one : List.of(List.of("teams", "draft"), List.of("teams", "own"), List.of("level", "100"), List.of("count", "6"), List.of("legends", "1"), List.of("turn", "0"), List.of("gym", "volcano")))
+            assertFalse(closed.with(one.get(0), one.get(1)).watch(), one.toString());
+        assertEquals(Rules.LOBBY, closed.with("watch", "yes"));
+        assertEquals(closed, closed.with("watch", "maybe"));
+    }
 }

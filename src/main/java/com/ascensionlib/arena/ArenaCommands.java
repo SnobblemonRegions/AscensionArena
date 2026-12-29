@@ -1,13 +1,14 @@
 package com.ascensionlib.arena;
 
 import com.ascensionlib.signature.AceMoves;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.GameProfileArgument;
 import net.minecraft.network.chat.Component;
 
-/** {@code /arena}: there and back; {@code join} takes the seat in a lobby one was invited to. For staff: {@code rebuild} mends the island, {@code season next confirm} ends the season of the ranks. */
+/** {@code /arena}: there and back; {@code join} takes the seat in a lobby one was invited to; {@code watch} is what the buttons of the stands do. For staff: {@code rebuild} mends the island, {@code season next confirm} ends the season of the ranks. */
 public final class ArenaCommands {
     private ArenaCommands() {}
 
@@ -18,6 +19,7 @@ public final class ArenaCommands {
         Duel.register();
         Duels.register();
         BattleStages.register();
+        Watch.register();
         ArenaLogs.register();
         ArenaWeb.register();
         for (var gym : Gym.ALL) AceMoves.house(gym.move().name(), gym.move().spec(), gym.script());
@@ -35,6 +37,20 @@ public final class ArenaCommands {
                     Lobby.join(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "player"));
                     return 1;
                 })))
+                .then(Commands.literal("watch").executes(ctx -> {
+                            var player = ctx.getSource().getPlayerOrException();
+                            if (ArenaWorld.here(player.level()) && !Duel.busy(player.getUUID())) Duels.open(player, "watch");
+                            else player.sendSystemMessage(Component.literal("You can watch from inside The Arena. Type /arena to go there."));
+                            return 1;
+                        })
+                        .then(Commands.literal("leave").executes(ctx -> {
+                            Watch.leave(ctx.getSource().getPlayerOrException());
+                            return 1;
+                        }))
+                        .then(Commands.literal("cheer").then(Commands.argument("side", IntegerArgumentType.integer(1, 2)).executes(ctx -> {
+                            Watch.cheer(ctx.getSource().getPlayerOrException(), IntegerArgumentType.getInteger(ctx, "side") - 1);
+                            return 1;
+                        }))))
                 // a rude name goes back to the usual one
                 .then(Commands.literal("unname").requires(source -> source.hasPermission(2)).then(Commands.argument("player", GameProfileArgument.gameProfile()).executes(ctx -> {
                     for (var profile : GameProfileArgument.getGameProfiles(ctx, "player")) {

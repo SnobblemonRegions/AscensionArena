@@ -114,6 +114,8 @@ final class Duel {
     final List<Side> sides;
     /** Whose gym it is fought in, "" for one of the stadiums. */
     final String gym;
+    /** The painted stadium it is seen in from the stands: the one of the rules, or the one that gym is built in. */
+    final String stadium;
     /** False when these two have had all the fights that count today. */
     final boolean counts;
     /** Null when both bring their own. */
@@ -140,6 +142,7 @@ final class Duel {
         // the stage picks the same way: at home with the second side, or else with the first
         var home = !rules.gym().isEmpty() ? null : Optional.ofNullable(GymEditor.of(other.player, other.name)).orElseGet(() -> GymEditor.of(one.player, one.name));
         gym = home == null ? "" : home.get("name").getAsString();
+        stadium = !rules.gym().isEmpty() ? rules.gym() : home == null ? BattleStages.CLASSIC : home.get("style").getAsString();
         counts = !mode.ranked || !Ranks.tired(Ranks.ladder(rules), one.player, other.player);
         for (var side : people()) DUELS.put(side.player, this);
     }
@@ -208,7 +211,7 @@ final class Duel {
         ServerTickEvents.END_SERVER_TICK.register(server -> { for (var duel : all()) duel.tick(server); });
     }
 
-    private static List<Duel> all() { return DUELS.isEmpty() ? List.of() : List.copyOf(new HashSet<>(DUELS.values())); }
+    static List<Duel> all() { return DUELS.isEmpty() ? List.of() : List.copyOf(new HashSet<>(DUELS.values())); }
 
     /** Both are on the island and may fight: {@link Duels} has checked. */
     static void found(ServerPlayer one, ServerPlayer other, Matchmaker.Mode mode) {
@@ -422,6 +425,20 @@ final class Duel {
             BattleStages.show(player, battle, rules.gym(), rules.count(), other.bot == null ? null : TrainerLooks.picture(other.bot.skin()));
         }
     }
+
+    // ------------------------------------------------------------------ for those who watch
+    /** The campaign is practice, and in a lobby the host decides. */
+    boolean watchable() { return phase == Phase.FIGHT && !battle.getEnded() && mode != Matchmaker.Mode.CAMPAIGN && rules.watch(); }
+
+    PokemonBattle battle() { return battle; }
+
+    /** For how many ticks they have fought. */
+    int lasted() { return fought; }
+
+    int turn() { return battle == null ? 1 : Math.max(1, battle.getTurn()); }
+
+    /** How many Pokemon of a side have not fainted. */
+    int standing(int side) { return (int) (side == 0 ? battle.getSide1() : battle.getSide2()).getActors()[0].getPokemonList().stream().filter(mon -> mon.getHealth() > 0).count(); }
 
     // ------------------------------------------------------------------ the clock
     /** When the time for a turn is up, a move is picked for the player. True the {@value MISSED}rd time in a row: they are out. */

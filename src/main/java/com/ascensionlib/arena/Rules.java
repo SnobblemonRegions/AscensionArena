@@ -12,8 +12,11 @@ import java.util.List;
  * @param turn    seconds to choose, 0 for no limit
  * @param gym     the stadium it is fought in, "" for the gym one of the two built
  * @param draft   whether both choose from the same lent Pokemon ({@link Draft}) instead of bringing their own
+ * @param watch   whether others may watch ({@link Watch})
  */
-record Rules(int level, int count, int legends, int turn, String gym, boolean draft) {
+record Rules(int level, int count, int legends, int turn, String gym, boolean draft, boolean watch) {
+    Rules(int level, int count, int legends, int turn, String gym, boolean draft) { this(level, count, legends, turn, gym, draft, true); }
+
     static final int ANY = 6, PARTY = 6;
     static final Rules NORMAL = new Rules(50, 6, ANY, 45, "", false), RANKED = new Rules(50, 6, 1, 45, "", false), LOBBY = new Rules(50, 3, ANY, 90, "classic", false);
     static final Rules DRAFT = new Rules(50, 6, ANY, 45, "", true), DRAFT_RANKED = new Rules(50, 6, 1, 45, "", true);
@@ -23,13 +26,14 @@ record Rules(int level, int count, int legends, int turn, String gym, boolean dr
     Rules with(String rule, String value) {
         return switch (rule + " " + value) {
             // lent Pokemon have no level of their own
-            case "teams draft" -> new Rules(level == 0 ? LentPokemon.LEVEL : level, count, legends, turn, gym, true);
-            case "teams own" -> new Rules(level, count, legends, turn, gym, false);
-            case "level 50", "level 100", "level 0" -> draft && value.equals("0") ? this : new Rules(Integer.parseInt(value), count, legends, turn, gym, draft);
-            case "count 1", "count 3", "count 6" -> new Rules(level, Integer.parseInt(value), legends, turn, gym, draft);
-            case "legends 0", "legends 1", "legends 6" -> new Rules(level, count, Integer.parseInt(value), turn, gym, draft);
-            case "turn 45", "turn 90", "turn 0" -> new Rules(level, count, legends, Integer.parseInt(value), gym, draft);
-            default -> rule.equals("gym") && GYMS.contains(value) ? new Rules(level, count, legends, turn, value, draft) : this;
+            case "teams draft" -> new Rules(level == 0 ? LentPokemon.LEVEL : level, count, legends, turn, gym, true, watch);
+            case "teams own" -> new Rules(level, count, legends, turn, gym, false, watch);
+            case "level 50", "level 100", "level 0" -> draft && value.equals("0") ? this : new Rules(Integer.parseInt(value), count, legends, turn, gym, draft, watch);
+            case "count 1", "count 3", "count 6" -> new Rules(level, Integer.parseInt(value), legends, turn, gym, draft, watch);
+            case "legends 0", "legends 1", "legends 6" -> new Rules(level, count, Integer.parseInt(value), turn, gym, draft, watch);
+            case "turn 45", "turn 90", "turn 0" -> new Rules(level, count, legends, Integer.parseInt(value), gym, draft, watch);
+            case "watch yes", "watch no" -> new Rules(level, count, legends, turn, gym, draft, value.equals("yes"));
+            default -> rule.equals("gym") && GYMS.contains(value) ? new Rules(level, count, legends, turn, value, draft, watch) : this;
         };
     }
 

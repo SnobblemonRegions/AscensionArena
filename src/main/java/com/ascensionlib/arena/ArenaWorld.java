@@ -254,7 +254,7 @@ final class ArenaWorld {
         sign(level, ArenaHub.GATE_X, 21, ArenaHub.GATE_Z + 1, "The Arena", "Step up to fight", ChatFormatting.GOLD);
         sign(level, ArenaHub.SHOP_X, 21, ArenaHub.SHOP_Z + 8, "My Gym", "Type /arena to build yours", ChatFormatting.AQUA);
         sign(level, ArenaHub.HALL_X, 23, ArenaHub.HALL_Z, "Leaderboard", "Type /arena to see it", ChatFormatting.RED);
-        sign(level, ArenaHub.TOWER_X, 28, ArenaHub.TOWER_Z, "Watch", "Opens later", ChatFormatting.GRAY);
+        sign(level, ArenaHub.TOWER_X, 28, ArenaHub.TOWER_Z, "Watch", "Type /arena to see a fight", ChatFormatting.LIGHT_PURPLE);
     }
 
     private static void sign(ServerLevel level, int x, int y, int z, String name, String line, ChatFormatting color) {

@@ -44,7 +44,7 @@ final class ArenaWeb {
     static final Map<String, WebUi.PageHandler> HANDLERS = new ConcurrentHashMap<>();
 
     /** Buttons that lead to another page. */
-    private static final java.util.Set<String> ELSEWHERE = java.util.Set.of("build", "play", "ranks", "board", "campaign");
+    private static final java.util.Set<String> ELSEWHERE = java.util.Set.of("build", "play", "ranks", "board", "campaign", "watch");
 
     private ArenaWeb() {}
 
@@ -57,7 +57,7 @@ final class ArenaWeb {
             v.result = null;
         });
         on("leave", (p, v, o) -> ArenaWorld.leave(p));
-        for (String at : List.of("play", "ranks", "board", "campaign")) on(at, (p, v, o) -> Duels.open(p, at));
+        for (String at : List.of("play", "ranks", "board", "campaign", "watch")) on(at, (p, v, o) -> Duels.open(p, at));
         on("stop", (p, v, o) -> Duels.stop(p.getUUID()));
         on("mygym", (p, v, o) -> {
             v.league = false;

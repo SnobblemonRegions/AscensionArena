@@ -143,7 +143,7 @@ final class Lobby {
         return List.copyOf(out.subList(0, Math.min(LISTED, out.size())));
     }
 
-    private static boolean visible(ServerPlayer player) { return !player.isSpectator() && (!player.isInvisible() || player.hasEffect(MobEffects.INVISIBILITY)); }
+    static boolean visible(ServerPlayer player) { return !player.isSpectator() && (!player.isInvisible() || player.hasEffect(MobEffects.INVISIBILITY)); }
 
     private static boolean busy(ServerPlayer player) { return Duel.busy(player.getUUID()) || BattleRegistry.getBattleByParticipatingPlayer(player) != null; }
 
