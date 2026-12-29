@@ -3,14 +3,14 @@ package com.ascensionlib.signature.lua;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.google.gson.JsonParser;
-import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 
 class SpritesTest {
-    private static final File ART = new File("../resourcepack/assets/ascensionlib/textures/particle/fx");
+    /** AscensionLib's item art, as its jar on the test classpath carries it. */
+    private static final String ART = "/ascensionlib-pack/assets/ascensionlib/textures/particle/fx/";
 
     /** The effect files point at pictures that are there, at the right row, and a colour's row really has that colour. */
     @Test void everyEffectHasItsPicture() throws Exception {
@@ -23,7 +23,7 @@ class SpritesTest {
             assertTrue(names.add(about.get("identifier").getAsString()));
         }
         for (var s : Sprites.SHAPES) {
-            var im = ImageIO.read(new File(ART, s.id() + ".png"));
+            var im = ImageIO.read(java.util.Objects.requireNonNull(SpritesTest.class.getResource(ART + s.id() + ".png"), s.id()));
             assertEquals(64, im.getWidth());
             assertEquals(16 * Sprites.PALETTE.size(), im.getHeight());
             int row = 0;
