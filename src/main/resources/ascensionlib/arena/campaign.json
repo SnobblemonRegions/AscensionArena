@@ -1,0 +1,66 @@
+[
+  {"name": "Bronze", "place": "blossom", "prize": "mushroom", "bots": [
+    {"name": "Hazel", "skin": "tree_hazel", "leads": "easy", "team": ["heracross", "tauros", "pidgeot", "umbreon", "beartic", "pinsir"]},
+    {"name": "Linden", "skin": "tree_linden", "leads": "easy", "team": ["talonflame", "cramorant", "jolteon", "cofagrigus", "probopass", "staraptor"]},
+    {"name": "Bramble", "skin": "tree_bramble", "leads": "easy", "team": ["gengar", "nidoqueen", "vaporeon", "tangrowth", "sawk", "muk"]},
+    {"name": "Yarrow", "skin": "tree_yarrow", "leads": "easy", "team": ["clefable", "espeon", "bronzong", "hypno", "golem", "sylveon"]},
+    {"name": "Penny", "skin": "fair_penny", "leads": "easy", "team": ["pikachu", "floatzel", "omastar", "hippowdon", "duraludon", "electivire"]},
+    {"name": "Clover", "skin": "tree_clover", "leads": "easy", "team": ["roserade", "ludicolo", "sceptile", "breloom", "alcremie", "venusaur"]}
+  ]},
+  {"name": "Silver", "place": "classic", "prize": "balloons", "bots": [
+    {"name": "Milo", "skin": "fair_milo", "leads": "easy", "team": ["flamigo", "machamp", "hitmonlee", "hariyama", "lucario", "mienshao"]},
+    {"name": "Trixie", "skin": "fair_trixie", "leads": "easy", "team": ["alakazam", "dusknoir", "hypno", "cofagrigus", "bronzong", "starmie"]},
+    {"name": "Barnaby", "skin": "fair_barnaby", "leads": "easy", "team": ["lycanroc", "aggron", "probopass", "golem", "omastar", "gigalith"]},
+    {"name": "Cora", "skin": "tide_cora", "leads": "easy", "team": ["walrein", "quagsire", "ludicolo", "floatzel", "vaporeon", "lapras"]},
+    {"name": "Gannet", "skin": "tide_gannet", "leads": "easy", "team": ["corviknight", "cramorant", "charizard", "pidgeot", "staraptor", "gliscor"]},
+    {"name": "Roxy", "skin": "fair_roxy", "leads": "medium", "team": ["houndoom", "electivire", "arcanine", "jolteon", "pikachu", "galvantula"]}
+  ]},
+  {"name": "Gold", "place": "volcano", "prize": "chest", "bots": [
+    {"name": "Bessa", "skin": "foundry_bessa", "leads": "medium", "team": ["gigalith", "lycanroc", "forretress", "charizard", "glalie", "chandelure"]},
+    {"name": "Tarn", "skin": "foundry_tarn", "leads": "medium", "team": ["magnezone", "ferrothorn", "bisharp", "aggron", "duraludon", "aegislash"]},
+    {"name": "Pike", "skin": "foundry_pike", "leads": "medium", "team": ["krookodile", "breloom", "conkeldurr", "donphan", "nidoqueen", "excadrill"]},
+    {"name": "Nell", "skin": "foundry_nell", "leads": "medium", "team": ["skarmory", "comfey", "hatterene", "lucario", "perrserker", "scizor"]},
+    {"name": "Kell", "skin": "cup_kell", "leads": "medium", "team": ["mienshao", "drapion", "zoroark", "sawk", "heracross", "gallade"]},
+    {"name": "Amara", "skin": "cup_amara", "leads": "medium", "team": ["ninetales", "flamigo", "houndoom", "talonflame", "arcanine", "infernape"]}
+  ]},
+  {"name": "Emerald", "place": "blossom", "prize": "totem", "bots": [
+    {"name": "Hollis", "skin": "tide_hollis", "leads": "medium", "team": ["mamoswine", "starmie", "walrein", "golurk", "krookodile", "rhyperior"]},
+    {"name": "Dredge", "skin": "tide_dredge", "leads": "medium", "team": ["crobat", "drapion", "spiritomb", "snorlax", "florges", "toxicroak"]},
+    {"name": "Brine", "skin": "ark_brine", "leads": "medium", "team": ["polteageist", "mismagius", "reuniclus", "blissey", "luxray", "froslass"]},
+    {"name": "Flint", "skin": "ark_flint", "leads": "medium", "team": ["tyranitar", "ninetales", "lycanroc", "gigalith", "houndoom", "aerodactyl"]},
+    {"name": "Nesta", "skin": "relic_nesta", "leads": "medium", "team": ["metagross", "breloom", "alakazam", "hatterene", "ferrothorn", "mrrime"]},
+    {"name": "Morwen", "skin": "tide_morwen", "leads": "medium", "team": ["toxtricity", "toxapex", "blastoise", "lapras", "goodra", "gyarados"]}
+  ]},
+  {"name": "Diamond", "place": "glacier", "prize": "geode", "bots": [
+    {"name": "Hannah", "skin": "mirror_hannah", "leads": "medium", "team": ["gardevoir", "sylveon", "comfey", "florges", "hatterene", "togekiss"]},
+    {"name": "Natan", "skin": "mirror_natan", "leads": "medium", "team": ["aegislash", "gallade", "golurk", "mismagius", "reuniclus", "polteageist"]},
+    {"name": "Aviva", "skin": "mirror_aviva", "leads": "medium", "team": ["glaceon", "avalugg", "toxapex", "blastoise", "froslass", "gyarados"]},
+    {"name": "Fenn", "skin": "roost_fenn", "leads": "medium", "team": ["dragonite", "noivern", "skarmory", "gliscor", "galvantula", "yanmega"]},
+    {"name": "Lumen", "skin": "moon_lamplighter", "leads": "medium", "team": ["chandelure", "infernape", "luxray", "spiritomb", "magnezone", "toxtricity"]},
+    {"name": "Otto", "skin": "mirror_otto", "leads": "hard", "team": ["mrrime", "rhyperior", "walrein", "lapras", "vanilluxe", "mamoswine"]}
+  ]},
+  {"name": "Master", "place": "volcano", "prize": "sword", "bots": [
+    {"name": "Thorne", "skin": "rest_thorne", "leads": "hard", "team": ["grimmsnarl", "rillaboom", "crobat", "toxicroak", "bisharp", "meowscarada"]},
+    {"name": "Gall", "skin": "rest_gall", "leads": "hard", "team": ["toxtricity", "excadrill", "rhyperior", "haxorus", "drapion", "nidoking"]},
+    {"name": "Tamsin", "skin": "relic_tamsin", "leads": "hard", "team": ["chandelure", "polteageist", "kangaskhan", "salamence", "gigalith", "gholdengo"]},
+    {"name": "Hedda", "skin": "relic_hedda", "leads": "hard", "team": ["scizor", "infernape", "metagross", "aegislash", "corviknight", "kingambit"]},
+    {"name": "Dagmar", "skin": "relic_dagmar", "leads": "hard", "team": ["dragonite", "noivern", "gardevoir", "mamoswine", "goodra", "dragapult"]},
+    {"name": "Hild", "skin": "foundry_hild", "leads": "hard", "team": ["typhlosion", "tyranitar", "aerodactyl", "hydreigon", "ninetales", "volcarona"]}
+  ]},
+  {"name": "Grandmaster", "place": "glacier", "prize": "rocket", "bots": [
+    {"name": "Petra", "skin": "roost_petra", "leads": "hard", "team": ["nidoking", "rhyperior", "aerodactyl", "excadrill", "scizor", "garchomp"]},
+    {"name": "Corin", "skin": "roost_corin", "leads": "hard", "team": ["volcarona", "salamence", "dragonite", "yanmega", "noivern", "dragapult"]},
+    {"name": "Solenne", "skin": "roost_solenne", "leads": "hard", "team": ["mimikyu", "gardevoir", "togekiss", "gallade", "mrrime", "tinkaton"]},
+    {"name": "Brannoc", "skin": "relic_brannoc", "leads": "hard", "team": ["porygonz", "aegislash", "froslass", "chandelure", "polteageist", "gholdengo"]},
+    {"name": "Rusk", "skin": "cup_rusk", "leads": "hard", "team": ["blaziken", "toxicroak", "infernape", "mamoswine", "kangaskhan", "meowscarada"]},
+    {"name": "Varga", "skin": "rest_varga", "leads": "hard", "team": ["kingambit", "hydreigon", "grimmsnarl", "haxorus", "tyranitar", "weavile"]}
+  ]},
+  {"name": "Challenger", "place": "classic", "prize": "trophy", "bots": [
+    {"name": "Lyra", "skin": "observatory_lyra", "leads": "hard", "team": ["mimikyu", "tinkaton", "gardevoir", "metagross", "mrrime", "lugia"]},
+    {"name": "Castor", "skin": "observatory_castor", "leads": "hard", "team": ["weavile", "porygonz", "toxtricity", "gyarados", "yanmega", "zapdos"]},
+    {"name": "Mira", "skin": "observatory_mira", "leads": "hard", "team": ["kingambit", "meowscarada", "froslass", "chandelure", "polteageist", "mewtwo"]},
+    {"name": "Tycho", "skin": "observatory_tycho", "leads": "hard", "team": ["blaziken", "volcarona", "excadrill", "scizor", "aegislash", "xerneas"]},
+    {"name": "Isolde", "skin": "roost_isolde", "leads": "hard", "team": ["garchomp", "nidoking", "noivern", "togekiss", "dragonite", "rayquaza"]},
+    {"name": "Altair", "skin": "observatory_altair", "leads": "hard", "team": ["dragapult", "gholdengo", "haxorus", "salamence", "hydreigon", "eternatus"]}
+  ]}
+]

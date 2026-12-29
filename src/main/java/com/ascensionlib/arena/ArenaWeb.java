@@ -44,24 +44,20 @@ final class ArenaWeb {
     static final Map<String, WebUi.PageHandler> HANDLERS = new ConcurrentHashMap<>();
 
     /** Buttons that lead to another page. */
-    private static final java.util.Set<String> ELSEWHERE = java.util.Set.of("build", "play", "ranks", "board");
+    private static final java.util.Set<String> ELSEWHERE = java.util.Set.of("build", "play", "ranks", "board", "campaign");
 
     private ArenaWeb() {}
 
     static void register() {
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> VIEWS.remove(handler.getPlayer().getUUID()));
         on("ready", (p, v, o) -> {});
-        on("league", (p, v, o) -> {
-            v.league = true;
-            v.result = null;
-            if (run(p) == null) save(p.getUUID(), ArenaRun.start(Tunables.current().arena().hearts()));
-        });
+        on("league", (p, v, o) -> league(p, v));
         on("home", (p, v, o) -> {
             v.league = false;
             v.result = null;
         });
         on("leave", (p, v, o) -> ArenaWorld.leave(p));
-        for (String at : List.of("play", "ranks", "board")) on(at, (p, v, o) -> Duels.open(p, at));
+        for (String at : List.of("play", "ranks", "board", "campaign")) on(at, (p, v, o) -> Duels.open(p, at));
         on("stop", (p, v, o) -> Duels.stop(p.getUUID()));
         on("mygym", (p, v, o) -> {
             v.league = false;
@@ -74,7 +70,10 @@ final class ArenaWeb {
         edit("style", (p, e, o) -> e.style(WebUi.str(o, "s", 16)));
         edit("layout", (p, e, o) -> e.layout(number(o, "n")));
         edit("paint", (p, e, o) -> e.paint(number(o, "n"), number(o, "c")));
-        edit("put", (p, e, o) -> e.put(WebUi.str(o, "s", 16)));
+        edit("put", (p, e, o) -> {
+            String refusal = e.put(WebUi.str(o, "s", 16));
+            if (!refusal.isEmpty()) VIEWS.get(p.getUUID()).note = new Note(false, refusal);
+        });
         edit("everywhere", (p, e, o) -> e.everywhere());
         edit("emblem", (p, e, o) -> e.badge(WebUi.str(o, "s", 16)));
         edit("surprise", (p, e, o) -> e.surprise(ThreadLocalRandom.current()));
@@ -202,6 +201,18 @@ final class ArenaWeb {
         open(player);
     }
 
+    private static void league(ServerPlayer player, View view) {
+        view.league = true;
+        view.result = null;
+        if (run(player) == null) save(player.getUUID(), ArenaRun.start(Tunables.current().arena().hearts()));
+    }
+
+    /** The Gym League, from another page. */
+    static void league(ServerPlayer player) {
+        league(player, VIEWS.computeIfAbsent(player.getUUID(), k -> new View()));
+        open(player);
+    }
+
     /** A word to the player on the page, or in chat when they are not in The Arena any more. */
     static void say(ServerPlayer player, boolean ok, String text) {
         VIEWS.computeIfAbsent(player.getUUID(), k -> new View()).note = new Note(ok, text);
@@ -233,9 +244,36 @@ final class ArenaWeb {
     // ------------------------------------------------------------------ the run
     static ArenaRun run(ServerPlayer player) { return run(player.getUUID()); }
 
-    static ArenaRun run(UUID player) { return AscensionApi.store().flatMap(store -> store.arenaPlayer(player)).map(row -> ArenaRun.load(row.run())).orElse(null); }
+    static ArenaRun run(UUID player) {
+        var saved = saved(player);
+        return saved.has("stage") ? ArenaRun.load(saved.toString()) : null;
+    }
 
-    static void save(UUID player, ArenaRun run) { AscensionApi.store().ifPresent(store -> store.arenaRun(player, run == null ? "" : run.save())); }
+    /** What is kept about a player: the fields of their run, and their stars in the campaign. Fails when the store does: whoever took that for nothing would write over it. */
+    private static JsonObject saved(UUID player) {
+        String text = AscensionApi.store().flatMap(store -> store.arenaPlayer(player)).map(row -> row.run()).orElse("");
+        try {
+            return text == null || text.isEmpty() ? new JsonObject() : com.google.gson.JsonParser.parseString(text).getAsJsonObject();
+        } catch (RuntimeException unreadable) {
+            return new JsonObject();
+        }
+    }
+
+    static Campaign campaign(UUID player) { return Campaign.load(saved(player)); }
+
+    /** False when it could not be written down. */
+    static boolean keep(UUID player, Campaign campaign) {
+        var saved = saved(player);
+        campaign.save(saved);
+        return AscensionApi.store().map(store -> store.arenaRun(player, saved.toString())).orElse(false);
+    }
+
+    static void save(UUID player, ArenaRun run) {
+        var next = run == null ? new JsonObject() : com.google.gson.JsonParser.parseString(run.save()).getAsJsonObject();
+        var campaign = campaign(player);
+        if (campaign.total() > 0) campaign.save(next);
+        AscensionApi.store().ifPresent(store -> store.arenaRun(player, next.isEmpty() ? "" : next.toString()));
+    }
 
     private static void change(ServerPlayer player, java.util.function.Consumer<ArenaRun> change) {
         var run = run(player);
@@ -259,7 +297,7 @@ final class ArenaWeb {
     record Slot(String id, String sprite, String name, String kind, boolean lead) {}
     record GymCard(String id, String name, String leader, String face, String badge, String scene, String place, String leads, String line, String type, String aceSprite, String aceName, boolean won, boolean on, AceMoves.Shown move) {}
     record Page(String at, int hearts, List<Boolean> lives, boolean started, String button, Slot ace, int badges, List<GymCard> gyms, GymCard gym, List<Mon> party, List<Card> cards, int pack,
-                List<String> packs, int keeps, int marked, List<Slot> slots, Result result, boolean asking, Note note, AceMoves.Shown move, GymEditor.Shown my, Duels.Dock dock) {}
+                List<String> packs, int keeps, int marked, List<Slot> slots, Result result, boolean asking, Note note, AceMoves.Shown move, GymEditor.Shown my, Duels.Dock dock, String stars) {}
 
     static String name(String species) {
         var found = PokemonSpecies.INSTANCE.getByName(species);
@@ -320,7 +358,7 @@ final class ArenaWeb {
             for (int i = 0; i < ArenaRun.KEEP.size(); i++) packs.add(i < run.pack ? "done" : i == run.pack ? "now" : "later");
         }
         return new Page(at, left, lives, run != null && !run.finished(), button, ace, run == null ? 0 : run.beaten.size(), gyms, gym(shown, run, true), party, cards, run == null ? 0 : run.pack + 1, packs,
-                run == null ? 0 : run.keeps(), run == null ? 0 : run.marked.size(), slots, view.result, view.asking, view.note, move, view.editor == null ? null : view.editor.shown(), at.equals("home") ? Duels.dock(player) : null);
+                run == null ? 0 : run.keeps(), run == null ? 0 : run.marked.size(), slots, view.result, view.asking, view.note, move, view.editor == null ? null : view.editor.shown(), at.equals("home") ? Duels.dock(player) : null, at.equals("home") ? Duels.stars(campaign(player.getUUID()).total(), Campaign.FIGHTS * Campaign.STARS) : "");
     }
 
     static Page page(ServerPlayer player) { return page(player, VIEWS.computeIfAbsent(player.getUUID(), k -> new View())); }

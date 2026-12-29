@@ -126,6 +126,9 @@ final class Duel {
     private String reason = "";
     private boolean settled;
     private Optional<ProgressionStore.Duel> result = Optional.empty();
+    /** Which fight of the campaign it is, -1 for none; the stars it brought, and whether that filled its league or could not be kept. */
+    int bout = -1, stars;
+    boolean opened, unsaved;
 
     private Duel(Matchmaker.Mode mode, Rules rules, Side one, Side other) {
         this.mode = mode;
@@ -229,6 +232,14 @@ final class Duel {
             if (!legend(mon) || team.stream().filter(Duel::legend).count() < rules.legends()) team.add(mon);
         }
         new Duel(Matchmaker.Mode.LOBBY, rules, new Side(player, rules), new Side(UUID.randomUUID(), bot.leader(), Ladder.fresh(), bot, team, rules, level));
+    }
+
+    /** The next bot of the campaign, or one that was beaten before: {@link Duels} has checked. */
+    static void campaign(ServerPlayer player, int fight) {
+        var rules = Campaign.rules(fight);
+        var bot = Campaign.gym(fight);
+        var team = bot.team().stream().map(species -> LentPokemon.of(species).make()).toList();
+        new Duel(Matchmaker.Mode.CAMPAIGN, rules, new Side(player, rules), new Side(UUID.randomUUID(), bot.leader(), Ladder.fresh(), bot, team, rules, rules.level())).bout = fight;
     }
 
     // ------------------------------------------------------------------ the draft
@@ -471,6 +482,19 @@ final class Duel {
         if (settled || loser == null) return;
         settled = true;
         if (mode.ranked) result = Ranks.settle(Ranks.ladder(rules), id, other(loser).fighter(), loser.fighter());
+        if (bout < 0 || loser.bot == null) return;
+        var me = sides.getFirst();
+        stars = Campaign.earned(true, (int) me.team.stream().filter(mon -> mon.getHealth() <= 0).count());
+        try {
+            var before = ArenaWeb.campaign(me.player);
+            var after = before.with(bout, stars);
+            if (after == before) return;
+            unsaved = !ArenaWeb.keep(me.player, after);
+            opened = !unsaved && after.full(bout / Campaign.EACH);
+        } catch (RuntimeException failure) {
+            LOG.error("The stars of {} could not be saved", me.name, failure);
+            unsaved = true;
+        }
     }
 
     private void close(MinecraftServer server) {

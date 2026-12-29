@@ -38,6 +38,8 @@ final class Duels {
         /** The ladder whose ranks and leaderboard they look at. */
         String ladder = Ranks.STANDARD;
         After after;
+        /** The fight of the campaign they look at, -1 for the next one. */
+        int bout = -1;
         ArenaWeb.Note note;
     }
 
@@ -71,6 +73,31 @@ final class Duels {
         for (String at : List.of("play", "ranks", "board")) on(at, (p, v, o) -> {
             v.at = at;
             v.after = null;
+        });
+        on("campaign", (p, v, o) -> {
+            v.at = "campaign";
+            v.after = null;
+        });
+        on("league", (p, v, o) -> {
+            if (Duel.of(p.getUUID()) == null) ArenaWeb.league(p);
+        });
+        on("bout", (p, v, o) -> {
+            String n = WebUi.str(o, "n", 2);
+            if (n.matches("[0-9]{1,2}") && Integer.parseInt(n) < Campaign.FIGHTS) v.bout = Integer.parseInt(n);
+        });
+        on("fight", (p, v, o) -> {
+            v.after = null;
+            v.at = "campaign";
+            int bout = bout(v, ArenaWeb.campaign(p.getUUID()));
+            String refusal = refusesBout(p, bout);
+            if (!refusal.isEmpty()) {
+                v.note = new ArenaWeb.Note(false, refusal);
+                return;
+            }
+            stop(p.getUUID());
+            v.bout = bout;
+            Duel.campaign(p, bout);
+            begins(List.of(p));
         });
         on("mode", (p, v, o) -> {
             if (LOOKING.containsKey(p.getUUID())) return;
@@ -150,7 +177,7 @@ final class Duels {
             var view = view(id);
             if (!name.equals("ready")) view.note = null;
             action.run(player, view, o);
-            if (!name.equals("home") || duel != null) refresh(player);
+            if (!name.equals("home") && !name.equals("league") || duel != null) refresh(player);
         };
         HANDLERS.put("ascension_duel_" + name, handler);
         WebUi.listen("ascension_duel_" + name, handler);
@@ -169,7 +196,7 @@ final class Duels {
         return WebUi.open(player, "duel.html", "duel", Duels::open);
     }
 
-    /** Opens one of play, ranks and board. */
+    /** Opens one of play, campaign, ranks and board. */
     static void open(ServerPlayer player, String at) {
         var view = view(player.getUUID());
         view.at = at;
@@ -218,6 +245,18 @@ final class Duels {
         if (Duel.busy(player.getUUID()) || BattleRegistry.getBattleByParticipatingPlayer(player) != null) return "Finish your battle first.";
         if (Lobby.of(player.getUUID()) != null) return "Leave your lobby first.";
         return unfit(player, modes);
+    }
+
+    /** The fight of the campaign that is looked at: the chosen one, or else the next. */
+    private static int bout(View view, Campaign campaign) { return view.bout >= 0 ? view.bout : Math.min(campaign.next(), Campaign.FIGHTS - 1); }
+
+    private static String refusesBout(ServerPlayer player, int bout) {
+        var id = player.getUUID();
+        if (!ArenaWorld.allowed(player)) return "The Arena is not open yet.";
+        if (Duel.busy(id) || BattleRegistry.getBattleByParticipatingPlayer(player) != null) return "Finish your battle first.";
+        if (Lobby.of(id) != null) return "Leave your lobby first.";
+        if (!ArenaWeb.campaign(id).open(bout)) return "Win the fights before it first.";
+        return Duel.refuses(player, Campaign.rules(bout));
     }
 
     /** Why this player's party does not fit all of these modes, or "". */
@@ -288,14 +327,37 @@ final class Duels {
     /**
      * {@code scene}: up, won, lost or none. {@code old}: the emblem of the rank that was left, "" when the rank is the same. {@code change}: "" when no Trainer Points were at stake.
      */
-    record After(String scene, String title, String line, boolean ranked, String old, String oldName, Rank rank, String change, boolean gain, List<String> why, String shield) {}
+    record After(String scene, String title, String line, boolean ranked, String old, String oldName, Rank rank, String change, boolean gain, List<String> why, String shield, Prize prize) {
+        After(String scene, String title, String line, boolean ranked, String old, String oldName, Rank rank, String change, boolean gain, List<String> why, String shield) {
+            this(scene, title, line, ranked, old, oldName, rank, change, gain, why, shield, null);
+        }
+    }
+    /** After a fight of the campaign. {@code art}: the decoration it opened, "" for none. {@code button}: what comes next. */
+    record Prize(List<Boolean> stars, String line, String art, String button) {}
 
     static void after(ServerPlayer player, Duel duel, Duel.Side side) {
         var view = view(player.getUUID());
         view.after = after(duel.mode, duel.outcome(side), duel.reason(side), duel.other(side).name, side.standing, duel.other(side).standing, duel.result().orElse(null), duel.outcome(side) > 0);
         view.note = null;
+        if (duel.bout >= 0) view.after = after(view, duel, side, view.after);
         if (duel.mode.ranked) view.ladder = Ranks.ladder(duel.rules);
         if (!open(player)) player.sendSystemMessage(Component.literal(view.after.title + ". " + view.after.line));
+    }
+
+    private static After after(View view, Duel duel, Duel.Side side, After plain) {
+        boolean won = duel.outcome(side) > 0;
+        var campaign = ArenaWeb.campaign(side.player);
+        var league = Campaign.league(duel.bout);
+        int next = campaign.next();
+        // a win leads on to the next fight, unless it was a second try at an old one
+        boolean on = won && next == duel.bout + 1 && next < Campaign.FIGHTS;
+        view.bout = on ? next : duel.bout;
+        String line = duel.unsaved ? "Your stars could not be saved. Try again later." : duel.opened ? "New in My Gym: " + GymEditor.TITLES.get(league.prize())
+                : !won ? "You can try again as often as you like." : Campaign.leader(duel.bout) && on ? "The " + Campaign.league(next).name() + " League is open!"
+                : duel.stars == Campaign.STARS ? "All 3 stars!" : "Lose " + (duel.stars == 1 ? Campaign.SECOND + " Pokémon or fewer for 2 stars." : Campaign.THIRD + " Pokémon or none for 3 stars.");
+        String title = won && Campaign.leader(duel.bout) ? "You won the " + league.name() + " League!" : plain.title();
+        return new After(plain.scene(), title, plain.line(), false, "", "", null, "", false, List.of(), "", new Prize(java.util.stream.IntStream.range(0, Campaign.STARS).mapToObj(i -> i < duel.stars).toList(), line,
+                duel.opened ? prize(league) : "", on ? "Fight " + Campaign.bot(next).name() : won ? "Fight again" : "Try again"));
     }
 
     static After after(Matchmaker.Mode mode, int outcome, String reason, String foe, ArenaStanding mine, ArenaStanding theirs, com.cobbleascend.store.ProgressionStore.Duel result, boolean won) {
@@ -395,8 +457,46 @@ final class Duels {
     record Step(String text, boolean yours, boolean ban, String state) {}
     /** {@code missing}: cards still to mark, -1 when it is the other's turn. */
     record Drafting(String title, String line, String clock, int missing, boolean ban, String hint, String more, Fighter you, Fighter other, List<Place> yours, List<Place> theirs, List<Tile> cards, List<Step> steps) {}
+    /** {@code state}: done, now or locked; the same for a bot. */
+    record LeagueRow(int n, String emblem, String name, String line, String state, boolean on) {}
+    record BotRow(int n, String face, String name, String line, List<Boolean> stars, String state, boolean on) {}
+    /** The fight that is looked at. {@code problem}: why it cannot be fought, "" when it can. */
+    record Bout(String name, String place, String teamLine, List<Mon> team, List<Boolean> stars, String prize, String prizeLine, String button, String problem) {}
+    record Trail(String total, String league, String leagueStars, List<LeagueRow> leagues, List<BotRow> bots, Bout bout) {}
+
+    static String stars(int have, int all) { return have + " of " + all + " stars"; }
+
+    /** The picture of a decoration. */
+    private static String prize(Campaign.League league) { return league.prize(); }
+
+    private static List<Boolean> filled(int stars) { return java.util.stream.IntStream.range(0, Campaign.STARS).mapToObj(i -> i < stars).toList(); }
+
+    private static Trail trail(ServerPlayer player, View view) {
+        var campaign = ArenaWeb.campaign(player.getUUID());
+        int bout = bout(view, campaign), at = bout / Campaign.EACH, next = campaign.next(), all = Campaign.EACH * Campaign.STARS;
+        var leagues = new ArrayList<LeagueRow>();
+        for (int i = 0; i < Campaign.LEAGUES.size(); i++) {
+            var one = Campaign.LEAGUES.get(i);
+            boolean open = i * Campaign.EACH <= next;
+            leagues.add(new LeagueRow(Math.min(Math.max(i * Campaign.EACH, next), i * Campaign.EACH + Campaign.EACH - 1), one.name().toLowerCase(java.util.Locale.ROOT), one.name(), open ? campaign.won(i) + " of " + Campaign.EACH + " won" : "After " + Campaign.LEAGUES.get(i - 1).name(),
+                    !open ? "locked" : campaign.full(i) ? "done" : "now", i == at));
+        }
+        var league = Campaign.LEAGUES.get(at);
+        var bots = new ArrayList<BotRow>();
+        for (int i = at * Campaign.EACH; i < at * Campaign.EACH + Campaign.EACH; i++) {
+            var bot = Campaign.bot(i);
+            bots.add(new BotRow(i, bot.name().toLowerCase(java.util.Locale.ROOT), bot.name(), i == next ? Campaign.leader(i) ? "Next: the league leader" : "Next fight" : Campaign.leader(i) ? "League leader" : bot.leads().line, filled(campaign.stars().get(i)),
+                    i > next ? "locked" : "open", i == bout));
+        }
+        var bot = Campaign.bot(bout);
+        String title = GymEditor.TITLES.get(league.prize());
+        return new Trail(stars(campaign.total(), Campaign.FIGHTS * Campaign.STARS), league.name() + " League", stars(campaign.total(at), all), leagues, bots, new Bout(bot.name(), league.place(), bot.name() + "'s team, level " + LentPokemon.LEVEL,
+                bot.team().stream().map(species -> new Mon(ArenaWeb.sprite(species), ArenaWeb.name(species), false)).toList(), filled(campaign.stars().get(bout)), prize(league),
+                campaign.full(at) ? "Open in My Gym: " + title : "All " + all + " stars: " + title + " for My Gym", "Fight " + bot.name(), refusesBout(player, bout)));
+    }
+
     /** {@code dock} has the rank on {@code ladder}; {@code draftRank} is for the page with both. */
-    record Page(String at, Dock dock, String ladder, Rank draftRank, boolean normal, boolean ranked, boolean draft, boolean draftRanked, String ticked, String rule, Looking looking, Drafting drafting, Found found, After after, List<Line> board, Above above, int place, Room lobby, ArenaWeb.Note note) {}
+    record Page(String at, Dock dock, String ladder, Rank draftRank, boolean normal, boolean ranked, boolean draft, boolean draftRanked, String ticked, String rule, Looking looking, Drafting drafting, Found found, After after, List<Line> board, Above above, int place, Room lobby, Trail trail, ArenaWeb.Note note) {}
 
     /** The picture of a gym leader. */
     private static String face(Gym bot) { return bot.leader().toLowerCase(java.util.Locale.ROOT); }
@@ -465,7 +565,7 @@ final class Duels {
     private static Found found(Duel duel, UUID player) {
         var side = duel.side(player);
         var other = duel.other(side);
-        String win = "", loss = "", stake = "No TP at stake", stakeLine = duel.mode.ranked ? "You had your " + Ladder.SAME_OPPONENT + " today." : "Just for fun.";
+        String win = "", loss = "", stake = "No TP at stake", stakeLine = duel.bout >= 0 ? "Up to 3 stars." : duel.mode.ranked ? "You had your " + Ladder.SAME_OPPONENT + " today." : "Just for fun.";
         if (duel.mode.ranked && duel.counts) {
             if (Ladder.placed(side.standing)) {
                 win = "+" + Ladder.win(side.standing, other.standing) + " TP";
@@ -484,8 +584,8 @@ final class Duels {
         }
         String where = !duel.gym.isEmpty() ? " at " + duel.gym : rules.gym().isEmpty() || rules.gym().equals("classic") ? " in the stadium" : " in the " + Character.toUpperCase(rules.gym().charAt(0)) + rules.gym().substring(1) + " Gym";
         String hint = side.ready ? "Your choice is locked in." : all ? "Press a Pokémon to send it out first." : rules.count() == 1 ? "Press the Pokémon that fights." : "Press " + rules.count() + " Pokémon in the order they go.";
-        return new Found(duel.draft == null ? "Fight found!" : "Teams are ready!", duel.mode.word + where + ". " + rules.levels(), win, loss, stake, stakeLine, hint, rules.turns(),
-                !duel.mode.ranked || duel.counts ? "Leaving counts as a loss." : "No more TP between you two today.",
+        return new Found(duel.bout >= 0 ? Campaign.league(duel.bout).name() + " League" : duel.draft == null ? "Fight found!" : "Teams are ready!", duel.mode.word + where + ". " + rules.levels(), win, loss, stake, stakeLine, hint, rules.turns(),
+                duel.bout >= 0 ? "Lose and try again at any time." : !duel.mode.ranked || duel.counts ? "Leaving counts as a loss." : "No more TP between you two today.",
                 duel.seconds(), side.ready, other.ready, fighter(side), fighter(other), team);
     }
 
@@ -535,6 +635,6 @@ final class Duels {
         int ticked = view.modes.size();
         return new Page(at, dock(player, ladder), ladder, rank(Ranks.of(Ranks.DRAFT, id)), view.modes.contains(Matchmaker.Mode.NORMAL), view.modes.contains(Matchmaker.Mode.RANKED), view.modes.contains(Matchmaker.Mode.DRAFT), view.modes.contains(Matchmaker.Mode.DRAFT_RANKED),
                 ticked == 0 ? "Nothing ticked" : ticked == 1 ? "1 mode ticked" : ticked + " modes ticked", unfit(player, view.modes), looking, at.equals("draft") ? drafting(duel, id) : null, at.equals("found") ? found(duel, id) : null, view.after,
-                lines(ladder, board, id), above, place, lobby == null ? null : room(lobby, player, at.equals("invite")), view.note);
+                lines(ladder, board, id), above, place, lobby == null ? null : room(lobby, player, at.equals("invite")), at.equals("campaign") ? trail(player, view) : null, view.note);
     }
 }

@@ -12,7 +12,7 @@ class OwnGymTest {
         var gym = OwnGym.fresh().style("volcano").layout(5).paint(2, 4).put(7, "duck").put(0, "").badge("moon");
         assertEquals(gym, OwnGym.load(gym.save()));
         for (int seed = 0; seed < 200; seed++) {
-            var any = OwnGym.surprise(new Random(seed));
+            var any = OwnGym.surprise(new Random(seed), OwnGym.ALL);
             assertEquals(any, OwnGym.load(any.save()));
         }
     }

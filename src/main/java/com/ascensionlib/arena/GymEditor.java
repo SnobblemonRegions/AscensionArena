@@ -25,6 +25,7 @@ final class GymEditor {
             Map.entry("totem", "Totem"), Map.entry("rocket", "Rocket"));
 
     private final UUID player;
+    private final Campaign campaign;
     private final String usual;
     private final Deque<OwnGym> before = new ArrayDeque<>();
     private OwnGym gym, saved;
@@ -34,6 +35,7 @@ final class GymEditor {
 
     GymEditor(ServerPlayer player) {
         this.player = player.getUUID();
+        campaign = ArenaWeb.campaign(this.player);
         usual = usual(player.getGameProfile().getName());
         var row = AscensionApi.store().flatMap(store -> store.arenaGym(this.player));
         saved = row.map(r -> OwnGym.load(r.gym())).orElse(null);
@@ -85,7 +87,13 @@ final class GymEditor {
 
     void paint(int part, int colour) { change(gym.paint(part, colour)); }
 
-    void put(String piece) { change(gym.put(spot, piece)); }
+    /** Returns why not, or "". What stands there already may stay, whatever the campaign says. */
+    String put(String piece) {
+        String league = campaign.locks(piece);
+        if (league != null) return "Get all 18 stars in the " + league + " League first.";
+        change(gym.put(spot, piece));
+        return "";
+    }
 
     /** The chosen piece on every spot. */
     void everywhere() {
@@ -96,7 +104,7 @@ final class GymEditor {
 
     void badge(String next) { change(gym.badge(next)); }
 
-    void surprise(java.util.random.RandomGenerator random) { change(OwnGym.surprise(random)); }
+    void surprise(java.util.random.RandomGenerator random) { change(OwnGym.surprise(random, OwnGym.ALL.stream().filter(piece -> campaign.locks(piece) == null).toList())); }
 
     void undo() {
         if (before.isEmpty()) return;
@@ -127,7 +135,8 @@ final class GymEditor {
     JsonObject picture() { return named(gym, name); }
 
     // ------------------------------------------------------------------ what the page shows
-    record Card(String id, String art, String name, boolean on) {}
+    /** {@code lock}: the league that opens it, "" for an open one. */
+    record Card(String id, String art, String name, boolean on, String lock) {}
     /** {@code at}: which spot of the layout each place is; -1 where the layout has nothing. */
     record Shown(String picture, String name, String owner, boolean naming, boolean leaving, String tab, String page, String style, int layout, List<Integer> paint, String badge, int spot, int spotNo,
                  boolean filled, Map<String, Integer> at, List<Integer> dots, List<Card> cards, boolean undo, boolean dirty) {}
@@ -141,8 +150,8 @@ final class GymEditor {
         for (int i = 0; i < letters.length(); i++) dots.add(i);
         var cards = new ArrayList<Card>();
         String here = gym.decor().get(spot);
-        cards.add(new Card("", "", "Empty", here.isEmpty()));
-        for (String piece : OwnGym.CATALOGUE.get(page)) cards.add(new Card(piece, piece.equals("flag") ? "flag." + gym.badge() : piece, TITLES.get(piece), piece.equals(here)));
+        cards.add(new Card("", "", "Empty", here.isEmpty(), ""));
+        for (String piece : OwnGym.CATALOGUE.get(page)) cards.add(new Card(piece, piece.equals("flag") ? "flag." + gym.badge() : piece, TITLES.get(piece), piece.equals(here), campaign.locks(piece) == null ? "" : campaign.locks(piece)));
         return new Shown(gym.picture(tab.equals("decor") ? spot : -1).toString(), name, player.toString(), naming, leaving, tab, page, gym.style(), gym.layout(), gym.paint(), gym.badge(), spot, spot + 1,
                 !here.isEmpty(), at, dots, cards, !before.isEmpty(), dirty());
     }

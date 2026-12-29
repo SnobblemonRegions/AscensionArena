@@ -10,7 +10,7 @@ Status: a small version can be played (three gyms, three hearts), closed to play
 - The small version comes first, with three kinds of leader and three hearts, so the owner can judge the leaders before the rest is built.
 
 ## Fights between players (owner, 2026-12-28; drawn by the scripts in `ranked-mocks/`)
-The Arena is a game mode where players go to fight each other. Built so far: **Standard** and **Draft**, each normal and ranked, **custom lobbies** and **practice**. Watch says "Opens later" on the pages; the campaign is not on them yet.
+The Arena is a game mode where players go to fight each other. Built so far: **Standard** and **Draft**, each normal and ranked, **custom lobbies**, **practice** and the **campaign**. Watch says "Opens later" on the pages.
 
 **For players.** `/arena`, then **Play**: tick the modes you like, and press **Find a fight**. The search goes on while you walk around The Arena, and stops when you leave it. Both players see both teams, pick who goes first and have 20 seconds to get ready.
 - **Standard:** six Pokemon of your own; level 50 copies fight, with full health and without Ascension modifiers. Nothing happens to your own. No bag items. Ranked allows one legendary for each team, and mythical Pokemon count as legendary.
@@ -50,9 +50,17 @@ The Arena is a game mode where players go to fight each other. Built so far: **S
 - The bots are the three gym leaders (`LeaderMind`: easy, medium, hard) with random lent Pokemon. When every Pokemon keeps its level, theirs have the average of the player's party.
 - A fight without a time limit still ends in a draw after an hour.
 
+**Campaign.** Eight leagues of six bots, named after the ranks, one after the other (drawn after `ranked-mocks/8-campaign.png`). The sixth of each leads the league.
+- The player brings their own six Pokemon, copied at level 50, any legendaries, with no time limit. The bots have fixed teams of lent Pokemon, shown before the fight, rarer in every league.
+- Bronze and Silver play like the easy gym leader, Gold to Diamond like the medium one, Master and up like the hard one. The leaders of Silver and Diamond are one step better than their league.
+- Up to 3 stars a fight: win, lose 3 Pokemon or fewer, lose 1 or none. The best try counts, a loss costs nothing, and a won fight can be played again.
+- All 18 stars of a league open a decoration for My Gym: Mushroom, Balloons, Treasure, Totem, Crystal, Sword, Rocket, Trophy. Until then it has a lock in the editor; a gym that has it already keeps it. The pieces a style brings by itself are never locked.
+- `arena/Campaign` holds the rules, `ascensionlib/arena/campaign.json` the bots, `CampaignTest` checks both. The stars are kept in the same text as the Gym League's run (`arena_players.run`, field `campaign`). The fight is a `Duel`.
+- The Gym League with its Ace Moves is behind a button on the campaign's page.
+
 **Where things are.** `Duels` (queue and pages), `Lobby` (one lobby, invitations), `Duel` (one fight), `Ranks` (standings, the night, seasons), `Pitches` (shared with the gym fights). Tables `arena_standings`, `arena_duels`, `arena_seasons` in AscensionLib's store. The page is `ascensionlib_duel` in SnobbleGUIOverhaul (`tools/gen_ui_duel.py`); the menu is on `ascensionlib_arena`.
 
-**Decided, not built:** watching fights, a campaign against bots, decorations for My Gym that come with a new rank. No money or items as rewards.
+**Decided, not built:** watching fights, decorations for My Gym that come with a new rank. No money or items as rewards.
 
 ## The small version
 **For players.** `/arena` (or the gate on the island) opens the menu. Pick one Pokemon of your own as your Ace, give it a move of its own if you like, then keep 2, 2 and 1 lent Pokemon from three packs of five cards. Beat the three
@@ -85,7 +93,7 @@ keeps its own moves. There are no rewards: badges only count within a run. Anoth
 **For staff.** Closed to players at first; operators can always enter. Open it with `"arena": {"open": true, "hearts": 3}` in `config/ascensionlib.json` (hearts 1 to 5, for new runs), then reload.
 
 ## My Gym
-Players build a gym of their own on The Arena's page, under **My Gym**: a style (Classic, Blossom, Glacier, Volcano), one of six layouts, colors for floor, boxes, edge and seats, a badge, and one of 31 decorations on every spot.
+Players build a gym of their own on The Arena's page, under **My Gym**: a style (Classic, Blossom, Glacier, Volcano), one of six layouts, colors for floor, boxes, edge and seats, a badge, and one of 31 decorations on every spot (eight of them are won in the campaign).
 **Save** keeps it; the name is kept at once. **Try it** shows it full size, with its owner and a crowd. When two players fight in The Arena, they fight in the gym of the one who was challenged; if that player has none,
 in the challenger's; if neither has one, in the classic stadium. It changes nothing in a fight, and only players with Snobblemon Client 2.28 or newer see it.
 

@@ -94,9 +94,9 @@ record OwnGym(String style, int layout, List<Integer> paint, List<String> decor,
     OwnGym badge(String next) { return BADGES.contains(next) ? new OwnGym(style, layout, paint, decor, next) : this; }
 
     /** Two or three kinds of piece rather than eight, so that it looks meant. */
-    static OwnGym surprise(RandomGenerator random) {
+    static OwnGym surprise(RandomGenerator random, List<String> from) {
         var kinds = new ArrayList<String>();
-        for (int i = 0; i < 3; i++) kinds.add(ALL.get(random.nextInt(ALL.size())));
+        for (int i = 0; i < 3; i++) kinds.add(from.get(random.nextInt(from.size())));
         var decor = new ArrayList<String>();
         for (int i = 0; i < SPOTS; i++) decor.add(kinds.get(i % 3));
         var paint = new ArrayList<Integer>();

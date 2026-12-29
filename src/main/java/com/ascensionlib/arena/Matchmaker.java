@@ -13,7 +13,9 @@ final class Matchmaker {
     enum Mode {
         NORMAL("Standard Normal", Rules.NORMAL, false), RANKED("Standard Ranked", Rules.RANKED, true), DRAFT("Draft Normal", Rules.DRAFT, false), DRAFT_RANKED("Draft Ranked", Rules.DRAFT_RANKED, true),
         /** By the rules of its host. */
-        LOBBY("Custom fight", null, false);
+        LOBBY("Custom fight", null, false),
+        /** Against the next bot of the {@link Campaign}. */
+        CAMPAIGN("Campaign", null, false);
 
         final String word;
         final Rules rules;
