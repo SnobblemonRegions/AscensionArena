@@ -120,13 +120,18 @@ final class ArenaWorld {
 
     static boolean allowed(ServerPlayer player) { return Tunables.current().arena().open() || player.hasPermissions(2); }
 
+    /** Why a player cannot come to the island now, or null. */
+    static String refuses(ServerPlayer player) {
+        String refusal = !allowed(player) ? "The Arena is not open yet." : level(player.getServer()) == null || AscensionApi.store().isEmpty() ? "The Arena is closed right now."
+                : BattleRegistry.getBattleByParticipatingPlayer(player) != null ? "Finish your battle first." : null;
+        return refusal == null && !here(player.level()) ? busy(player) : refusal;
+    }
+
     /** Takes a player to the island and opens the menu there, or says why not. */
     static void enter(ServerPlayer player) {
         var level = level(player.getServer());
         var store = AscensionApi.store().orElse(null);
-        String refusal = !allowed(player) ? "The Arena is not open yet." : level == null || store == null ? "The Arena is closed right now."
-                : BattleRegistry.getBattleByParticipatingPlayer(player) != null ? "Finish your battle first." : null;
-        if (refusal == null && !here(player.level())) refusal = busy(player);
+        String refusal = refuses(player);
         if (refusal != null) {
             player.sendSystemMessage(Component.literal(refusal).withStyle(ChatFormatting.RED));
             return;
@@ -160,7 +165,7 @@ final class ArenaWorld {
         AT_GATE.remove(player.getUUID());
         player.teleportTo(level, HUB.getX() + .5, HUB.getY() + 1, HUB.getZ() + ArenaHub.ARRIVE_Z + .5, Set.of(), 180f, 0f);
         player.fallDistance = 0;
-        if (page) ArenaWeb.open(player);
+        if (page && !Duels.show(player)) ArenaWeb.open(player);
     }
 
     /** Back to where the player came in from, or to the world's spawn when that place is gone. */

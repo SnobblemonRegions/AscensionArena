@@ -92,7 +92,24 @@ final class ArenaFight {
     }
 
     /** A leader nobody is fighting: left over from before the server stopped. */
-    static boolean stray(Entity entity) { return entity.getTags().contains(TAG) && FIGHTS.values().stream().noneMatch(fight -> fight.leader == entity); }
+    static boolean stray(Entity entity) { return entity.getTags().contains(TAG) && !Duel.leads(entity) && FIGHTS.values().stream().noneMatch(fight -> fight.leader == entity); }
+
+    /** Somebody to fight against, on the far side of a pitch; not in the world yet, so that whoever asked can remember them first ({@link #stray}). Null when the trainers could not be read. */
+    static NPCEntity trainer(ServerLevel level, int slot, Gym gym) {
+        var kind = NPCClasses.getByIdentifier(ResourceLocation.fromNamespaceAndPath("ascensionlib", "arena_leader"));
+        if (kind == null) return null;
+        var pitch = ArenaWorld.pitch(slot);
+        var leader = new NPCEntity(level);
+        leader.setNpc(kind);
+        leader.moveTo(pitch.getX() + .5, pitch.getY() + 1, pitch.getZ() + .5 - ArenaPitch.STAND, 0f, 0f);
+        leader.setCustomName(Component.literal(gym.leader()));
+        leader.initialize(LentPokemon.LEVEL);
+        leader.setYHeadRot(0f);
+        leader.setYBodyRot(0f);
+        TrainerLooks.dress(leader, gym.skin());
+        leader.addTag(TAG);
+        return leader;
+    }
 
     static void register() {
         CobblemonEvents.BATTLE_STARTED_PRE.subscribe(Priority.HIGHEST, (Consumer<BattleStartedEvent.Pre>) event -> {
@@ -145,22 +162,15 @@ final class ArenaFight {
         if (BattleRegistry.getBattleByParticipatingPlayer(player) != null) return "Finish your battle first.";
         if (owned(player, run.ace) == null) return "Your Ace is gone. Pick another.";
         var level = ArenaWorld.level(player.getServer());
-        var kind = NPCClasses.getByIdentifier(ResourceLocation.fromNamespaceAndPath("ascensionlib", "arena_leader"));
-        if (level == null || kind == null) return "The gym is closed right now.";
+        if (level == null) return "The gym is closed right now.";
 
         Duels.stop(player.getUUID());
         int slot = Pitches.take(level, gym.place());
-        var pitch = ArenaWorld.pitch(slot);
-
-        var leader = new NPCEntity(level);
-        leader.setNpc(kind);
-        leader.moveTo(pitch.getX() + .5, pitch.getY() + 1, pitch.getZ() + .5 - ArenaPitch.STAND, 0f, 0f);
-        leader.setCustomName(Component.literal(gym.leader()));
-        leader.initialize(LentPokemon.LEVEL);
-        leader.setYHeadRot(0f);
-        leader.setYBodyRot(0f);
-        TrainerLooks.dress(leader, gym.skin());
-        leader.addTag(TAG);
+        var leader = trainer(level, slot, gym);
+        if (leader == null) {
+            Pitches.free(level, slot);
+            return "The gym is closed right now.";
+        }
         var fight = new ArenaFight(player.getUUID(), gym, slot, leader);
         FIGHTS.put(fight.player, fight);
         if (!level.addFreshEntity(leader)) {
@@ -263,9 +273,12 @@ final class ArenaFight {
         return "";
     }
 
-    static BattlePokemon double50(Pokemon pokemon) {
+    static BattlePokemon double50(Pokemon pokemon) { return copy(pokemon, LentPokemon.LEVEL); }
+
+    /** A copy to fight with, in full health. {@code level}: 0 for the one it has. */
+    static BattlePokemon copy(Pokemon pokemon, int level) {
         var copy = BattlePokemon.Companion.safeCopyOf(pokemon);
-        copy.getEffectedPokemon().setLevel(LentPokemon.LEVEL);
+        if (level > 0) copy.getEffectedPokemon().setLevel(level);
         copy.getEffectedPokemon().heal();
         return copy;
     }

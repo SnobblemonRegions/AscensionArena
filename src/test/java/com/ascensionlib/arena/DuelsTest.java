@@ -60,6 +60,7 @@ class DuelsTest {
     @Test void nobodyWonOrNothingWasAtStake() {
         assertEquals("Nobody won", Duels.after(Matchmaker.Mode.RANKED, 0, "", "Mira", at(5, 0, 1200), at(5, 0, 1200), null, false).title());
         assertEquals("", Duels.after(Matchmaker.Mode.NORMAL, 1, "", "Mira", at(5, 0, 1200), at(5, 0, 1200), null, true).change());
+        assertEquals(List.of("Lobby fights bring no TP."), Duels.after(Matchmaker.Mode.LOBBY, 1, "", "Mira", at(5, 0, 1200), at(5, 0, 1200), null, true).why());
     }
 
     @Test void theBarSaysWhatComesNext() {

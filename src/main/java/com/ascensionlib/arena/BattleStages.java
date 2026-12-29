@@ -42,6 +42,7 @@ final class BattleStages {
     private static void players(PokemonBattle battle) {
         for (var side : battle.getSides()) if (side.getActors().length != 1 || !(side.getActors()[0] instanceof PlayerBattleActor)) return;
         var actors = new PlayerBattleActor[] {(PlayerBattleActor) battle.getSide1().getActors()[0], (PlayerBattleActor) battle.getSide2().getActors()[0]};
+        if (Duel.stagedByRules()) return;
         for (var actor : actors) if (actor.getEntity() == null || !ArenaWorld.here(actor.getEntity().level())) return;
         // at home with the one who was challenged; without a gym of their own, with the challenger
         var home = GymEditor.of(actors[1].getUuid(), actors[1].getName().getString());

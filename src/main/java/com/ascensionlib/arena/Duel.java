@@ -2,6 +2,7 @@ package com.ascensionlib.arena;
 
 import com.ascensionlib.battle.BattleNormalization;
 import com.ascensionlib.box.BoxWeb;
+import com.ascensionlib.npc.TrainerLooks;
 import com.cobbleascend.store.ProgressionStore;
 import com.cobbleascend.store.ProgressionStore.ArenaStanding;
 import com.cobblemon.mod.common.api.Priority;
@@ -10,6 +11,7 @@ import com.cobblemon.mod.common.api.battles.model.actor.BattleActor;
 import com.cobblemon.mod.common.api.events.CobblemonEvents;
 import com.cobblemon.mod.common.api.events.battles.BattleEndedEvent;
 import com.cobblemon.mod.common.api.events.battles.BattleStartedEvent;
+import com.cobblemon.mod.common.api.storage.party.NPCPartyStore;
 import com.cobblemon.mod.common.battles.BattleFormat;
 import com.cobblemon.mod.common.battles.BattleRegistry;
 import com.cobblemon.mod.common.battles.BattleRules;
@@ -19,8 +21,11 @@ import com.cobblemon.mod.common.battles.SuccessfulBattleStart;
 import com.cobblemon.mod.common.battles.actor.PlayerBattleActor;
 import com.cobblemon.mod.common.battles.ai.RandomBattleAI;
 import com.cobblemon.mod.common.battles.pokemon.BattlePokemon;
+import com.cobblemon.mod.common.entity.npc.NPCBattleActor;
+import com.cobblemon.mod.common.entity.npc.NPCEntity;
 import com.cobblemon.mod.common.pokemon.Pokemon;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -37,17 +42,21 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Two players against each other: both see the teams and pick who goes first, then they are taken to a pitch and fight. Both sides are level {@value LentPokemon#LEVEL} copies, made the moment the
+ * Two players against each other, or one against a bot: both see the teams and pick who goes, then they are taken to a pitch and fight by their {@link Rules}. Both sides are copies, made the moment the
  * fight is found, so nothing reaches a Pokemon anybody owns and nobody changes their team after seeing the other one. Whoever leaves from then on has lost.
  */
 final class Duel {
     private static final Logger LOG = LoggerFactory.getLogger("AscensionLib/Arena");
-    static final int TEAM = 6, LEGENDS = 1, LOOK = 20, TURN = 45, MISSED = 3;
+    /** Seconds to get ready: to say who goes first, and to pick some out of a bigger party. */
+    static final int LOOK = 20, LOOK_PICKING = 40;
+    static final int MISSED = 3;
     private static final int READY = 40, SLOWEST = 600, LINGER = 70, DROPPED = 5, LONGEST = 60 * 60 * 20;
+    private static final String FAILED = "The fight could not start. Nobody lost anything.";
 
     enum Phase { FOUND, WALK, FIGHT, OVER }
 
@@ -58,56 +67,79 @@ final class Duel {
         final UUID player;
         final String name;
         final ArenaStanding standing;
+        /** Who plays this side, null for a player. A bot is one of the gym leaders, with lent Pokemon. */
+        final Gym bot;
         final List<BattlePokemon> team;
         final List<Shown> shown;
         final List<String> species;
-        int lead;
+        final List<Boolean> legend;
+        /** Places in the team: who goes, the first of them first. */
+        List<Integer> picks;
         boolean ready;
         private int waited, missed;
 
-        private Side(ServerPlayer player, List<Pokemon> party) {
-            this.player = player.getUUID();
-            name = player.getGameProfile().getName();
-            standing = Ranks.of(this.player);
-            team = party.stream().map(ArenaFight::double50).toList();
+        private Side(ServerPlayer player, Rules rules) { this(player.getUUID(), player.getGameProfile().getName(), Ranks.of(player.getUUID()), null, party(player), rules, rules.level()); }
+
+        private Side(UUID player, String name, ArenaStanding standing, Gym bot, List<Pokemon> party, Rules rules, int level) {
+            this.player = player;
+            this.name = name;
+            this.standing = standing;
+            this.bot = bot;
+            team = party.stream().map(mon -> ArenaFight.copy(mon, level)).toList();
             shown = party.stream().map(mon -> new Shown(BoxWeb.sprite(mon), mon.getDisplayName(false).getString())).toList();
             species = party.stream().map(mon -> mon.getSpecies().getResourceIdentifier().getPath()).toList();
+            legend = legends(party);
+            picks = rules.first(legend);
+            ready = bot != null;
         }
 
         private ProgressionStore.Fighter fighter() { return new ProgressionStore.Fighter(player, name, species); }
     }
 
     private static final Map<UUID, Duel> DUELS = new HashMap<>();
-    private static boolean starting;
+    /** Set while Cobblemon is being asked to start its battle. */
+    private static Duel starting;
 
     final UUID id = UUID.randomUUID();
     final Matchmaker.Mode mode;
+    final Rules rules;
+    /** A bot is always the second. */
     final List<Side> sides;
-    /** Whose gym it is fought in, "" for the stadium. */
+    /** Whose gym it is fought in, "" for one of the stadiums. */
     final String gym;
     /** False when these two have had all the fights that count today. */
     final boolean counts;
     Phase phase = Phase.FOUND;
-    private int slot = -1, left = LOOK * 20, fought, sinceEnd = -1;
+    private int slot = -1, left, fought, sinceEnd = -1;
     private PokemonBattle battle;
+    private NPCEntity leader;
     private Side loser;
     private String reason = "";
     private boolean settled;
     private Optional<ProgressionStore.Duel> result = Optional.empty();
 
-    private Duel(Matchmaker.Mode mode, Side one, Side other) {
+    private Duel(Matchmaker.Mode mode, Rules rules, Side one, Side other) {
         this.mode = mode;
+        this.rules = rules;
         sides = List.of(one, other);
+        left = 20 * (people().stream().anyMatch(side -> side.team.size() > rules.count()) ? LOOK_PICKING : LOOK);
         // the stage picks the same way: at home with the second side, or else with the first
-        var home = Optional.ofNullable(GymEditor.of(other.player, other.name)).orElseGet(() -> GymEditor.of(one.player, one.name));
+        var home = !rules.gym().isEmpty() ? null : Optional.ofNullable(GymEditor.of(other.player, other.name)).orElseGet(() -> GymEditor.of(one.player, one.name));
         gym = home == null ? "" : home.get("name").getAsString();
         counts = mode != Matchmaker.Mode.RANKED || !Ranks.tired(one.player, other.player);
+        for (var side : people()) DUELS.put(side.player, this);
     }
 
     static Duel of(UUID player) { return DUELS.get(player); }
 
     /** Whether a player is in any fight of The Arena's, or about to be. */
     static boolean busy(UUID player) { return DUELS.containsKey(player) || ArenaFight.of(player) != null; }
+
+    /** Whether this is the bot of a fight that is on. */
+    static boolean leads(Entity entity) { return DUELS.values().stream().anyMatch(duel -> duel.leader == entity); }
+
+    /** The sides that are players. */
+    private List<Side> people() { return sides.stream().filter(side -> side.bot == null).toList(); }
 
     Side side(UUID player) { return sides.getFirst().player.equals(player) ? sides.getFirst() : sides.getLast(); }
 
@@ -126,17 +158,17 @@ final class Duel {
     /** Mythical Pokemon count as legendary. */
     static boolean legend(Pokemon mon) { return mon.isLegendary() || mon.isMythical(); }
 
-    /** Why this party cannot fight, or "". */
-    static String refuses(List<Pokemon> party, boolean ranked) {
-        if (party.size() < TEAM) return "Put " + TEAM + " Pokémon in your party first. You have " + party.size() + ".";
-        if (ranked && party.stream().filter(Duel::legend).count() > LEGENDS) return "Ranked allows " + LEGENDS + " legendary Pokémon in a team.";
-        return "";
-    }
+    private static List<Boolean> legends(List<Pokemon> party) { return party.stream().map(Duel::legend).toList(); }
+
+    /** Why this player's party cannot fight by these rules, or "". */
+    static String refuses(ServerPlayer player, Rules rules) { return rules.refuses(legends(party(player))); }
 
     // ------------------------------------------------------------------ from found to over
     static void register() {
         CobblemonEvents.BATTLE_STARTED_PRE.subscribe(Priority.HIGHEST, (Consumer<BattleStartedEvent.Pre>) event -> {
-            if (starting) BattleNormalization.suppress(event.getBattle().getBattleId(), ArenaFight.OWNER);
+            if (starting == null) return;
+            BattleNormalization.suppress(event.getBattle().getBattleId(), ArenaFight.OWNER);
+            if (starting.staged()) starting.stage(event.getBattle());
         });
         CobblemonEvents.BATTLE_ENDED.subscribe((Consumer<BattleEndedEvent>) event -> {
             for (var duel : all()) if (duel.battle == event.getBattle()) duel.ended();
@@ -153,6 +185,8 @@ final class Duel {
             // a connection that drops ends the battle a moment before the player is gone
             if (duel.phase != Phase.OVER || duel.loser == null && duel.sinceEnd <= DROPPED) duel.lost(duel.side(id), duel.side(id).name + " left the fight.");
             DUELS.remove(id);
+            // nobody is left whom the end could be shown to
+            if (duel.people().stream().noneMatch(side -> DUELS.get(side.player) == duel)) duel.close(server);
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> { for (var duel : all()) duel.tick(server); });
     }
@@ -160,11 +194,35 @@ final class Duel {
     private static List<Duel> all() { return DUELS.isEmpty() ? List.of() : List.copyOf(new HashSet<>(DUELS.values())); }
 
     /** Both are on the island and may fight: {@link Duels} has checked. */
-    static Duel found(ServerPlayer one, ServerPlayer other, Matchmaker.Mode mode) {
+    static void found(ServerPlayer one, ServerPlayer other, Matchmaker.Mode mode) {
         boolean swap = ThreadLocalRandom.current().nextBoolean();                       // whose gym it is
-        var duel = new Duel(mode, new Side(swap ? other : one, party(swap ? other : one)), new Side(swap ? one : other, party(swap ? one : other)));
-        for (var side : duel.sides) DUELS.put(side.player, duel);
-        return duel;
+        var rules = mode == Matchmaker.Mode.RANKED ? Rules.RANKED : Rules.NORMAL;
+        new Duel(mode, rules, new Side(swap ? other : one, rules), new Side(swap ? one : other, rules));
+    }
+
+    /** From a lobby: {@link Lobby} has checked both. */
+    static void lobby(ServerPlayer host, ServerPlayer guest, Rules rules) { new Duel(Matchmaker.Mode.LOBBY, rules, new Side(host, rules), new Side(guest, rules)); }
+
+    /** Against a bot with lent Pokemon. When every Pokemon keeps its level, the bot's have the average of the player's. */
+    static void practice(ServerPlayer player, Gym bot, Rules rules) {
+        int level = rules.level() > 0 ? rules.level() : (int) Math.round(party(player).stream().mapToInt(Pokemon::getLevel).average().orElse(LentPokemon.LEVEL));
+        var lent = new ArrayList<>(LentPokemon.all());
+        Collections.shuffle(lent);
+        var team = new ArrayList<Pokemon>();
+        for (var one : lent) {
+            if (team.size() == rules.count()) break;
+            var mon = one.make();
+            if (!legend(mon) || team.stream().filter(Duel::legend).count() < rules.legends()) team.add(mon);
+        }
+        new Duel(Matchmaker.Mode.LOBBY, rules, new Side(player, rules), new Side(UUID.randomUUID(), bot.leader(), Ladder.fresh(), bot, team, rules, level));
+    }
+
+    /** A press on a Pokemon of the player's own. */
+    void press(Side side, int at) { if (!side.ready) side.picks = rules.press(side.picks, at, side.legend); }
+
+    void ready(Side side) {
+        side.picks = rules.fill(side.picks, side.legend);
+        side.ready = true;
     }
 
     void setBack(ServerPlayer player) {
@@ -175,7 +233,7 @@ final class Duel {
     private void tick(MinecraftServer server) {
         switch (phase) {
             case FOUND -> {
-                for (var side : sides) {
+                for (var side : people()) {
                     var player = server.getPlayerList().getPlayer(side.player);
                     if (player == null || !ArenaWorld.here(player.level())) {
                         lost(side, side.name + " left the fight.");
@@ -183,21 +241,15 @@ final class Duel {
                     }
                 }
                 if (--left > 0 && !sides.stream().allMatch(side -> side.ready)) {
-                    if (left % 20 == 0) for (var side : sides) Duels.refresh(server.getPlayerList().getPlayer(side.player));
+                    if (left % 20 == 0) for (var side : people()) Duels.refresh(server.getPlayerList().getPlayer(side.player));
                     return;
                 }
-                walk(server);
+                if (!walk(server)) callOff(server, FAILED);
             }
             case WALK -> {
-                if (--left > 0 || left > -SLOWEST && !sides.stream().allMatch(side -> Pitches.reached(server.getPlayerList().getPlayer(side.player), slot))) return;
+                if (--left > 0 || left > -SLOWEST && !arrived(server)) return;
                 String refusal = fight(server);
-                if (!refusal.isEmpty()) {
-                    close(server);
-                    for (var side : sides) if (server.getPlayerList().getPlayer(side.player) instanceof ServerPlayer player) {
-                        ArenaFight.home(player);
-                        ArenaWeb.say(player, false, refusal);
-                    }
-                }
+                if (!refusal.isEmpty()) callOff(server, refusal);
             }
             case FIGHT -> {
                 // a battle that vanished without a word counts for nothing
@@ -205,9 +257,9 @@ final class Duel {
                 else if (++fought > LONGEST) {
                     reason = "The fight took an hour, so nobody won.";
                     battle.stop();
-                } else {
+                } else if (rules.turn() > 0) {
                     // both looked before either loses: two players who walked away run out in the same moment
-                    var out = sides.stream().filter(this::clock).toList();
+                    var out = people().stream().filter(this::clock).toList();
                     if (out.size() == 1) lost(out.getFirst(), out.getFirst().name + " ran out of time.");
                     else if (out.size() == 2) {
                         reason = "You both ran out of time.";
@@ -219,7 +271,7 @@ final class Duel {
                 if (++sinceEnd <= LINGER && battle != null) return;
                 settle();
                 close(server);
-                for (var side : sides) {
+                for (var side : people()) {
                     var player = server.getPlayerList().getPlayer(side.player);
                     if (player == null || !ArenaWorld.here(player.level())) continue;
                     if (slot >= 0) ArenaFight.home(player);
@@ -229,53 +281,91 @@ final class Duel {
         }
     }
 
-    private void walk(MinecraftServer server) {
+    /** To the pitch, where a bot waits already. False when there is no bot to be had. */
+    private boolean walk(MinecraftServer server) {
         var level = ArenaWorld.level(server);
         var places = ArenaPitch.Place.values();
-        slot = Pitches.take(level, places[ThreadLocalRandom.current().nextInt(places.length)]);
+        var place = Arrays.stream(places).filter(one -> BattleStages.of(one).equals(rules.gym())).findFirst().orElse(places[ThreadLocalRandom.current().nextInt(places.length)]);
+        slot = Pitches.take(level, place);
         phase = Phase.WALK;
         left = READY;
-        for (var side : sides) {
+        var bot = sides.getLast().bot;
+        if (bot != null) {
+            leader = ArenaFight.trainer(level, slot, bot);
+            if (leader == null || !level.addFreshEntity(leader)) return false;
+        }
+        for (var side : people()) {
             var player = server.getPlayerList().getPlayer(side.player);
             Duels.shut(player);
             Pitches.place(player, slot, side == sides.getFirst());
         }
+        return true;
+    }
+
+    private boolean arrived(MinecraftServer server) {
+        return (leader == null || leader.tickCount >= 5) && people().stream().allMatch(side -> Pitches.reached(server.getPlayerList().getPlayer(side.player), slot));
+    }
+
+    private void callOff(MinecraftServer server, String why) {
+        close(server);
+        for (var side : people()) if (server.getPlayerList().getPlayer(side.player) instanceof ServerPlayer player) {
+            ArenaFight.home(player);
+            ArenaWeb.say(player, false, why);
+        }
     }
 
     private String fight(MinecraftServer server) {
-        var actors = new ArrayList<PlayerBattleActor>();
+        var actors = new ArrayList<BattleActor>();
         var parties = new ArrayList<ArenaFight.LentParty>();
         for (var side : sides) {
-            var player = server.getPlayerList().getPlayer(side.player);
-            if (!ArenaWorld.here(player.level()) || BattleRegistry.getBattleByParticipatingPlayer(player) != null) return "The fight could not start. Nobody lost anything.";
-            var team = new ArrayList<>(side.team);
-            Collections.swap(team, 0, side.lead);
+            var team = new ArrayList<>(rules.fill(side.picks, side.legend).stream().map(side.team::get).toList());
             // a Pokemon in no party counts as wild: it would drop what it holds when it faints
+            if (side.bot != null) {
+                var lent = new NPCPartyStore(leader);
+                for (int i = 0; i < team.size(); i++) lent.set(i, team.get(i).getEffectedPokemon());
+                actors.add(new NPCBattleActor(leader, team, 5, LeaderMind.of(side.bot.leads())));
+                continue;
+            }
+            var player = server.getPlayerList().getPlayer(side.player);
+            if (!ArenaWorld.here(player.level()) || BattleRegistry.getBattleByParticipatingPlayer(player) != null) return FAILED;
             parties.add(new ArenaFight.LentParty(side.player, team));
-            actors.add(new PlayerBattleActor(side.player, team));
+            var actor = new PlayerBattleActor(side.player, team);
+            if (leader != null) actor.setBattleTheme(leader.getBattleTheme());
+            actors.add(actor);
         }
         var singles = BattleFormat.Companion.getGEN_9_SINGLES();
-        var rules = new HashSet<>(singles.getRuleSet());
-        rules.add(BattleRules.BAG_CLAUSE);                                  // no potions
-        var format = singles.copy(singles.getMod(), singles.getBattleType(), rules, singles.getGen(), 0);
-        starting = true;
+        var clauses = new HashSet<>(singles.getRuleSet());
+        clauses.add(BattleRules.BAG_CLAUSE);                                // no potions
+        var format = singles.copy(singles.getMod(), singles.getBattleType(), clauses, singles.getGen(), 0);
+        starting = this;
         try {
-            if (!(BattleRegistry.INSTANCE.startBattle(format, new BattleSide(actors.getFirst()), new BattleSide(actors.getLast()), true) instanceof SuccessfulBattleStart begun))
-                return "The fight could not start. Nobody lost anything.";
+            if (!(BattleRegistry.INSTANCE.startBattle(format, new BattleSide(actors.getFirst()), new BattleSide(actors.getLast()), true) instanceof SuccessfulBattleStart begun)) return FAILED;
             battle = begun.getBattle();
         } catch (RuntimeException failure) {
-            LOG.error("A fight between two players could not start", failure);
-            return "The fight could not start. Nobody lost anything.";
+            LOG.error("A fight could not start", failure);
+            return FAILED;
         } finally {
-            starting = false;
+            starting = null;
         }
         battle.getBattlePartyStores().addAll(parties);
         phase = Phase.FIGHT;
         return "";
     }
 
+    /** Whether the fight that is starting right now is shown in the stadium its rules name, and not in a player's own gym ({@link BattleStages}). */
+    static boolean stagedByRules() { return starting != null && starting.staged(); }
+
+    private boolean staged() { return !rules.gym().isEmpty(); }
+
+    private void stage(PokemonBattle battle) {
+        for (var player : battle.getPlayers()) {
+            var other = other(side(player.getUUID()));
+            BattleStages.show(player, battle, rules.gym(), rules.count(), other.bot == null ? null : TrainerLooks.picture(other.bot.skin()));
+        }
+    }
+
     // ------------------------------------------------------------------ the clock
-    /** {@value TURN} seconds to choose. Then a move is picked for the player. True the {@value MISSED}rd time in a row: they are out. */
+    /** When the time for a turn is up, a move is picked for the player. True the {@value MISSED}rd time in a row: they are out. */
     private boolean clock(Side side) {
         var actor = battle.getActor(side.player);
         if (actor == null || !actor.getMustChoose() || actor.getRequest() == null) {
@@ -284,7 +374,7 @@ final class Duel {
             return false;
         }
         side.waited++;
-        int left = TURN * 20 - side.waited;
+        int left = rules.turn() * 20 - side.waited;
         if (left == 20 * 20 || left == 10 * 20) actor.sendMessage(Component.literal(left / 20 + " seconds left to choose").withStyle(ChatFormatting.GOLD));
         if (left > 0) return false;
         if (++side.missed >= MISSED || !choose(actor)) return true;
@@ -341,13 +431,15 @@ final class Duel {
             if (!battle.getEnded()) battle.stop();
             BattleNormalization.release(battle.getBattleId(), ArenaFight.OWNER);
         }
+        if (leader != null && !leader.isRemoved()) leader.discard();
         if (slot >= 0) Pitches.free(ArenaWorld.level(server), slot);
     }
 
     /** How it went for a side: 1 won, -1 lost, 0 nobody won. */
     int outcome(Side side) { return loser == null ? 0 : loser == side ? -1 : 1; }
 
-    String reason() { return reason; }
+    /** Why it ended, as this side reads it; "" when the last Pokemon fell. */
+    String reason(Side side) { return reason.startsWith(side.name + " ") ? "You" + reason.substring(side.name.length()) : reason; }
 
     /** What it did to the ranks; empty for a fight that was not ranked, that nobody won, or that could not be saved. */
     Optional<ProgressionStore.Duel> result() { return result; }

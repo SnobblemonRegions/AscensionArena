@@ -10,7 +10,7 @@ Status: a small version can be played (three gyms, three hearts), closed to play
 - The small version comes first, with three kinds of leader and three hearts, so the owner can judge the leaders before the rest is built.
 
 ## Fights between players (owner, 2026-12-28; drawn by the scripts in `ranked-mocks/`)
-The Arena is a game mode where players go to fight each other. Built so far: **Standard, normal and ranked**. Custom lobbies, practice, Draft, Watch and the campaign say "Opens later" on the pages.
+The Arena is a game mode where players go to fight each other. Built so far: **Standard, normal and ranked**, **custom lobbies** and **practice**. Draft and Watch say "Opens later" on the pages; the campaign is not on them yet.
 
 **For players.** `/arena`, then **Play**: tick Normal, Ranked or both, and press **Find a fight**. The search goes on while you walk around The Arena, and stops when you leave it. Both players see both teams, pick who goes first and have 20 seconds to get ready.
 - Six Pokemon of your own; level 50 copies fight, with full health and without Ascension modifiers. Nothing happens to your own. No bag items. Ranked allows one legendary for each team, and mythical Pokemon count as legendary.
@@ -33,9 +33,18 @@ The Arena is a game mode where players go to fight each other. Built so far: **S
 
 **Finding a fight.** Closest rank first, wider every 15 seconds, anybody after 2 minutes (`arena/Matchmaker`). When nobody else is looking, the others get a chat line with **[Join]**, at most every 3 minutes, without the name.
 
-**Where things are.** `Duels` (queue and pages), `Duel` (one fight), `Ranks` (standings, the night, seasons), `Pitches` (shared with the gym fights). Tables `arena_standings`, `arena_duels`, `arena_seasons` in AscensionLib's store. The page is `ascensionlib_duel` in SnobbleGUIOverhaul (`tools/gen_ui_duel.py`); the menu is on `ascensionlib_arena`.
+**Custom lobbies and practice.** Play, then **Custom lobby** or **Practice**: the same page (drawn after `ranked-mocks`), with an empty seat or with a bot in it. No Trainer Points.
+- The host picks the level (50, 100 or as they are), 1, 3 or 6 Pokemon each, legendaries (none, 1 each, any), the time for a turn (45 or 90 seconds, or no limit) and one of four stadiums. `arena/Rules` holds the choices, and `RulesTest` checks them; the playlists use fixed ones.
+- **Invite a player** lists who is online, without staff who made themselves invisible. The invited get a chat line with **[Join]** (`/arena join <host>`), which brings them to The Arena. It is good for 5 minutes and one time; the same player can be asked again after 30 seconds.
+- The guest agrees with **I'm ready**. Any changed rule takes that back. The host can give the seat away.
+- With 1 or 3 Pokemon each, both players see the whole parties and have 40 seconds to pick who goes and in what order. Whoever picks too few gets the first ones of the party.
+- The lobby stays open after a fight, until the host closes it or leaves The Arena.
+- The bots are the three gym leaders (`LeaderMind`: easy, medium, hard) with random lent Pokemon. When every Pokemon keeps its level, theirs have the average of the player's party.
+- A fight without a time limit still ends in a draw after an hour.
 
-**Decided, not built:** Draft (its own rank), custom lobbies, practice, a campaign against bots, decorations for My Gym that come with a new rank. No money or items as rewards.
+**Where things are.** `Duels` (queue and pages), `Lobby` (one lobby, invitations), `Duel` (one fight), `Ranks` (standings, the night, seasons), `Pitches` (shared with the gym fights). Tables `arena_standings`, `arena_duels`, `arena_seasons` in AscensionLib's store. The page is `ascensionlib_duel` in SnobbleGUIOverhaul (`tools/gen_ui_duel.py`); the menu is on `ascensionlib_arena`.
+
+**Decided, not built:** Draft (its own rank, and as teams for a lobby), watching fights, a campaign against bots, decorations for My Gym that come with a new rank. No money or items as rewards.
 
 ## The small version
 **For players.** `/arena` (or the gate on the island) opens the menu. Pick one Pokemon of your own as your Ace, give it a move of its own if you like, then keep 2, 2 and 1 lent Pokemon from three packs of five cards. Beat the three

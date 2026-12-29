@@ -8,7 +8,7 @@ import java.util.UUID;
 /** Who fights whom: the closest rank first, and further away the longer somebody has waited. */
 final class Matchmaker {
     enum Mode {
-        NORMAL("Standard Normal"), RANKED("Standard Ranked");
+        NORMAL("Standard Normal"), RANKED("Standard Ranked"), LOBBY("Custom fight");
 
         final String word;
 
