@@ -29,15 +29,12 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.ChatFormatting;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Vec3i;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket;
 import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
@@ -46,8 +43,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.level.TicketType;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.entity.Entity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -61,9 +56,8 @@ final class ArenaFight {
     private static final Logger LOG = LoggerFactory.getLogger("AscensionLib/Arena");
     private static final String TAG = "ascensionlib_arena_leader";
     /** Who switches this mod's battle effects off for these fights. */
-    private static final UUID OWNER = UUID.nameUUIDFromBytes("ascensionlib:arena".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    static final UUID OWNER = UUID.nameUUIDFromBytes("ascensionlib:arena".getBytes(java.nio.charset.StandardCharsets.UTF_8));
     /** Ticks for the pitch and its leader to reach the player before the first Pokemon goes out, and for the last one to fall before the player leaves. */
-    private static final TicketType<BlockPos> GROUND = TicketType.create("ascensionlib_gym", Vec3i::compareTo);
     private static final int READY = 40, SLOWEST = 600, LINGER = 70;
     /** A connection that drops ends the battle a moment before the player is gone. */
     private static final int DROPPED = 5;
@@ -147,20 +141,16 @@ final class ArenaFight {
 
     /** Takes the player to the gym. The battle begins once they stand there. Returns why not, or "". */
     static String begin(ServerPlayer player, ArenaRun run, Gym gym) {
-        if (!run.open(gym.id()) || FIGHTS.containsKey(player.getUUID())) return "Not now.";
+        if (!run.open(gym.id()) || Duel.busy(player.getUUID())) return "Not now.";
         if (BattleRegistry.getBattleByParticipatingPlayer(player) != null) return "Finish your battle first.";
         if (owned(player, run.ace) == null) return "Your Ace is gone. Pick another.";
         var level = ArenaWorld.level(player.getServer());
         var kind = NPCClasses.getByIdentifier(ResourceLocation.fromNamespaceAndPath("ascensionlib", "arena_leader"));
         if (level == null || kind == null) return "The gym is closed right now.";
 
-        int slot = 0;
-        var used = new HashSet<Integer>();
-        for (var fight : FIGHTS.values()) used.add(fight.slot);
-        while (used.contains(slot)) slot++;
+        Duels.stop(player.getUUID());
+        int slot = Pitches.take(level, gym.place());
         var pitch = ArenaWorld.pitch(slot);
-        hold(level, pitch, true);
-        ArenaPitch.raise(level, pitch, gym.place());
 
         var leader = new NPCEntity(level);
         leader.setNpc(kind);
@@ -175,7 +165,7 @@ final class ArenaFight {
         FIGHTS.put(fight.player, fight);
         if (!level.addFreshEntity(leader)) {
             FIGHTS.remove(fight.player);
-            hold(level, pitch, false);
+            Pitches.free(level, slot);
             return "The gym is closed right now.";
         }
         fight.place(player);
@@ -185,25 +175,10 @@ final class ArenaFight {
         return "";
     }
 
-    /** The ground stays loaded for the whole fight. Without this a slow connection arrives after it was put away again, and the leader with it. */
-    private static void hold(ServerLevel level, BlockPos pitch, boolean on) {
-        var middle = new ChunkPos(pitch);
-        if (on) level.getChunkSource().addRegionTicket(GROUND, middle, 3, pitch);
-        else level.getChunkSource().removeRegionTicket(GROUND, middle, 3, pitch);
-    }
-
     /** Whether the player has arrived and the leader stands there. */
-    private boolean ready(ServerPlayer player) {
-        var ground = new ChunkPos(ArenaWorld.pitch(slot));
-        return leader.tickCount >= 5 && player.getChunkTrackingView().contains(ground);
-    }
+    private boolean ready(ServerPlayer player) { return leader.tickCount >= 5 && Pitches.reached(player, slot); }
 
-    private void place(ServerPlayer player) {
-        BlockPos pitch = ArenaWorld.pitch(slot);
-        player.stopRiding();
-        player.teleportTo(ArenaWorld.level(player.getServer()), pitch.getX() + .5, pitch.getY() + 1, pitch.getZ() + .5 + ArenaPitch.STAND, Set.of(), 180f, 0f);
-        player.fallDistance = 0;
-    }
+    private void place(ServerPlayer player) { Pitches.place(player, slot, true); }
 
     static void setBack(ServerPlayer player) {
         var fight = FIGHTS.get(player.getUUID());
@@ -242,7 +217,7 @@ final class ArenaFight {
     }
 
     /** Back to the island, unless the player went somewhere else meanwhile. */
-    private static void home(ServerPlayer player) { if (ArenaWorld.here(player.level())) ArenaWorld.arrive(player, false); }
+    static void home(ServerPlayer player) { if (ArenaWorld.here(player.level())) ArenaWorld.arrive(player, false); }
 
     private String start(ServerPlayer player) {
         var run = ArenaWeb.run(player);
@@ -288,7 +263,7 @@ final class ArenaFight {
         return "";
     }
 
-    private static BattlePokemon double50(Pokemon pokemon) {
+    static BattlePokemon double50(Pokemon pokemon) {
         var copy = BattlePokemon.Companion.safeCopyOf(pokemon);
         copy.getEffectedPokemon().setLevel(LentPokemon.LEVEL);
         copy.getEffectedPokemon().heal();
@@ -296,7 +271,7 @@ final class ArenaFight {
     }
 
     /** A party for one fight. Not filled with {@code set}: six in a player's party earn an advancement there, and these are lent. */
-    private static final class LentParty extends PlayerPartyStore {
+    static final class LentParty extends PlayerPartyStore {
         LentParty(UUID player, List<BattlePokemon> team) {
             super(player);
             for (int i = 0; i < team.size(); i++) {
@@ -332,6 +307,6 @@ final class ArenaFight {
             BattleNormalization.release(battle.getBattleId(), OWNER);
         }
         if (!leader.isRemoved()) leader.discard();
-        if (leader.level() instanceof ServerLevel level) hold(level, ArenaWorld.pitch(slot), false);
+        if (leader.level() instanceof ServerLevel level) Pitches.free(level, slot);
     }
 }

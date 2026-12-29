@@ -43,6 +43,9 @@ final class ArenaWeb {
     private static final Map<UUID, View> VIEWS = new ConcurrentHashMap<>();
     static final Map<String, WebUi.PageHandler> HANDLERS = new ConcurrentHashMap<>();
 
+    /** Buttons that lead to another page. */
+    private static final java.util.Set<String> ELSEWHERE = java.util.Set.of("build", "play", "ranks", "board");
+
     private ArenaWeb() {}
 
     static void register() {
@@ -58,6 +61,8 @@ final class ArenaWeb {
             v.result = null;
         });
         on("leave", (p, v, o) -> ArenaWorld.leave(p));
+        for (String at : List.of("play", "ranks", "board")) on(at, (p, v, o) -> Duels.open(p, at));
+        on("stop", (p, v, o) -> Duels.stop(p.getUUID()));
         on("mygym", (p, v, o) -> {
             v.league = false;
             v.result = null;
@@ -173,12 +178,12 @@ final class ArenaWeb {
 
     private static void on(String name, Action action) {
         WebUi.PageHandler handler = (player, o) -> {
-            if (!RateLimit.allow(player.getUUID(), "arena", 30, 15) || !ArenaWorld.here(player.level()) || ArenaFight.of(player.getUUID()) != null) return;
+            if (!RateLimit.allow(player.getUUID(), "arena", 30, 15) || !ArenaWorld.here(player.level()) || Duel.busy(player.getUUID())) return;
             var view = VIEWS.computeIfAbsent(player.getUUID(), k -> new View());
             if (!name.equals("ready")) view.note = null;
             if (!name.equals("quit")) view.asking = false;
             action.run(player, view, o);
-            if (!name.equals("build") && ArenaWorld.here(player.level()) && ArenaFight.of(player.getUUID()) == null) WebUi.emit(player, "arenaView", page(player, view));
+            if (!ELSEWHERE.contains(name) && ArenaWorld.here(player.level()) && !Duel.busy(player.getUUID())) WebUi.emit(player, "arenaView", page(player, view));
         };
         HANDLERS.put("ascension_arena_" + name, handler);
         WebUi.listen("ascension_arena_" + name, handler);
@@ -187,6 +192,14 @@ final class ArenaWeb {
     static boolean open(ServerPlayer player) {
         if (!ArenaWorld.here(player.level())) return false;
         return WebUi.open(player, "arena.html", "arena", ArenaWeb::open);
+    }
+
+    /** The menu, from another page. */
+    static void home(ServerPlayer player) {
+        var view = VIEWS.computeIfAbsent(player.getUUID(), k -> new View());
+        view.league = false;
+        view.result = null;
+        open(player);
     }
 
     /** A word to the player on the page, or in chat when they are not in The Arena any more. */
@@ -246,7 +259,7 @@ final class ArenaWeb {
     record Slot(String id, String sprite, String name, String kind, boolean lead) {}
     record GymCard(String id, String name, String leader, String face, String badge, String scene, String place, String leads, String line, String type, String aceSprite, String aceName, boolean won, boolean on, AceMoves.Shown move) {}
     record Page(String at, int hearts, List<Boolean> lives, boolean started, String button, Slot ace, int badges, List<GymCard> gyms, GymCard gym, List<Mon> party, List<Card> cards, int pack,
-                List<String> packs, int keeps, int marked, List<Slot> slots, Result result, boolean asking, Note note, AceMoves.Shown move, GymEditor.Shown my) {}
+                List<String> packs, int keeps, int marked, List<Slot> slots, Result result, boolean asking, Note note, AceMoves.Shown move, GymEditor.Shown my, Duels.Dock dock) {}
 
     private static String name(String species) {
         var found = PokemonSpecies.INSTANCE.getByName(species);
@@ -307,7 +320,7 @@ final class ArenaWeb {
             for (int i = 0; i < ArenaRun.KEEP.size(); i++) packs.add(i < run.pack ? "done" : i == run.pack ? "now" : "later");
         }
         return new Page(at, left, lives, run != null && !run.finished(), button, ace, run == null ? 0 : run.beaten.size(), gyms, gym(shown, run, true), party, cards, run == null ? 0 : run.pack + 1, packs,
-                run == null ? 0 : run.keeps(), run == null ? 0 : run.marked.size(), slots, view.result, view.asking, view.note, move, view.editor == null ? null : view.editor.shown());
+                run == null ? 0 : run.keeps(), run == null ? 0 : run.marked.size(), slots, view.result, view.asking, view.note, move, view.editor == null ? null : view.editor.shown(), at.equals("home") ? Duels.dock(player) : null);
     }
 
     static Page page(ServerPlayer player) { return page(player, VIEWS.computeIfAbsent(player.getUUID(), k -> new View())); }

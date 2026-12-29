@@ -9,6 +9,34 @@ Status: a small version can be played (three gyms, three hearts), closed to play
 
 - The small version comes first, with three kinds of leader and three hearts, so the owner can judge the leaders before the rest is built.
 
+## Fights between players (owner, 2026-12-28; drawn by the scripts in `ranked-mocks/`)
+The Arena is a game mode where players go to fight each other. Built so far: **Standard, normal and ranked**. Custom lobbies, practice, Draft, Watch and the campaign say "Opens later" on the pages.
+
+**For players.** `/arena`, then **Play**: tick Normal, Ranked or both, and press **Find a fight**. The search goes on while you walk around The Arena, and stops when you leave it. Both players see both teams, pick who goes first and have 20 seconds to get ready.
+- Six Pokemon of your own; level 50 copies fight, with full health and without Ascension modifiers. Nothing happens to your own. No bag items. Ranked allows one legendary for each team, and mythical Pokemon count as legendary.
+- 45 seconds for each turn, with a warning at 20 and 10. Then a move is picked for you; the third time in a row you lose. If both run out together, nobody wins. A fight that takes an hour is a draw.
+- Leaving in any way is a loss, from the moment the fight is found. The server stopping is nobody's loss.
+- The fight is held in the gym one of the two built (My Gym), or in the stadium.
+
+**Trainer Points (TP).** `arena/Ladder` holds every number, without Minecraft, and `LadderTest` checks them.
+
+| | |
+|---|---|
+| Ranks | Bronze, Silver, Gold, Emerald, Diamond with steps IV to I of 100 TP each; Master, Grandmaster and Challenger without steps |
+| Win, loss | 15 to 35 and 10 to 30 TP; 22 and 19 between equals. More for beating a stronger player |
+| Pull | Up to 8 TP more or less, inside those ranges, when somebody plays above or below their rank |
+| Placement | The first 5 ranked fights decide the first rank, Gold I at most |
+| Shield | The first 3 losses in a new rank cannot drop you out of it |
+| Every night | Grandmaster: 200 TP past Diamond I and in the top 10. Challenger: 500 TP and in the top 3. Diamond and up lose 25 TP a day after 7 days without a ranked fight |
+| Same opponent | Only the first 3 fights a day between the same two bring TP |
+| New season | Everybody one rank lower, with a new record. Only by `/arena season next confirm` (permission level 3); how long a season lasts is not decided |
+
+**Finding a fight.** Closest rank first, wider every 15 seconds, anybody after 2 minutes (`arena/Matchmaker`). When nobody else is looking, the others get a chat line with **[Join]**, at most every 3 minutes, without the name.
+
+**Where things are.** `Duels` (queue and pages), `Duel` (one fight), `Ranks` (standings, the night, seasons), `Pitches` (shared with the gym fights). Tables `arena_standings`, `arena_duels`, `arena_seasons` in AscensionLib's store. The page is `ascensionlib_duel` in SnobbleGUIOverhaul (`tools/gen_ui_duel.py`); the menu is on `ascensionlib_arena`.
+
+**Decided, not built:** Draft (its own rank), custom lobbies, practice, a campaign against bots, decorations for My Gym that come with a new rank. No money or items as rewards.
+
 ## The small version
 **For players.** `/arena` (or the gate on the island) opens the menu. Pick one Pokemon of your own as your Ace, give it a move of its own if you like, then keep 2, 2 and 1 lent Pokemon from three packs of five cards. Beat the three
 gyms in any order. A lost fight costs a heart, and so does leaving in the middle of one. No hearts left ends the run. `/arena leave` or "Back to survival" puts you back exactly where you were.

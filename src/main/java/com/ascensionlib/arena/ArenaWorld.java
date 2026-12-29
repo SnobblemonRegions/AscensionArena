@@ -56,7 +56,7 @@ final class ArenaWorld {
     /** Below this a player has fallen off. */
     private static final int LOST = 30;
     /** Columns of the island raised in a tick, and which drawing of it stands there (hidden in the light level of a block inside it; raise it when the island changes). */
-    private static final int COLUMNS = 700, DRAWING = 2;
+    private static final int COLUMNS = 700, DRAWING = 3;
     private static final BlockPos MARK = HUB.offset(0, -10, 0);
     private static final String SIGN = "ascensionlib_arena_sign";
     /** Worlds a player may not step out of: something there is waiting for them to finish. */
@@ -131,7 +131,7 @@ final class ArenaWorld {
             player.sendSystemMessage(Component.literal(refusal).withStyle(ChatFormatting.RED));
             return;
         }
-        if (ArenaFight.of(player.getUUID()) != null) return;
+        if (Duels.show(player) || Duel.busy(player.getUUID())) return;
         if (here(player.level()) && !atPitch(player)) {
             ArenaWeb.open(player);
             return;
@@ -165,7 +165,8 @@ final class ArenaWorld {
 
     /** Back to where the player came in from, or to the world's spawn when that place is gone. */
     static void leave(ServerPlayer player) {
-        if (!here(player.level()) || ArenaFight.of(player.getUUID()) != null) return;
+        if (!here(player.level()) || Duel.busy(player.getUUID())) return;
+        Duels.stop(player.getUUID());
         var server = player.getServer();
         var from = AscensionApi.store().flatMap(store -> store.arenaPlayer(player.getUUID())).orElse(null);
         var level = from == null ? null : server.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(from.returnDim())));
@@ -180,7 +181,7 @@ final class ArenaWorld {
     }
 
     /** Whoever comes back while standing on a pitch has no fight there any more. */
-    private static void joined(ServerPlayer player) { if (here(player.level()) && atPitch(player) && ArenaFight.of(player.getUUID()) == null) arrive(player, false); }
+    private static void joined(ServerPlayer player) { if (here(player.level()) && atPitch(player) && !Duel.busy(player.getUUID())) arrive(player, false); }
 
     // ------------------------------------------------------------------ the island
     static boolean standing(ServerLevel level) {
@@ -227,11 +228,12 @@ final class ArenaWorld {
         }
         for (var player : new ArrayList<>(level.players())) {
             if (player.getY() < LOST && !player.isCreative() && !player.isSpectator()) {
-                if (ArenaFight.of(player.getUUID()) == null) arrive(player, false);
+                if (Duel.of(player.getUUID()) instanceof Duel duel) duel.setBack(player);
+                else if (ArenaFight.of(player.getUUID()) == null) arrive(player, false);
                 else ArenaFight.setBack(player);
             }
             if (atGate(player)) {
-                if (AT_GATE.add(player.getUUID())) ArenaWeb.open(player);
+                if (AT_GATE.add(player.getUUID()) && !Duels.show(player)) ArenaWeb.open(player);
             } else AT_GATE.remove(player.getUUID());
         }
     }
@@ -244,9 +246,9 @@ final class ArenaWorld {
     /** Names float over the four places. */
     private static void signs(ServerLevel level) {
         for (var entity : level.getEntities(EntityType.TEXT_DISPLAY, display -> display.getTags().contains(SIGN))) entity.discard();
-        sign(level, ArenaHub.GATE_X, 21, ArenaHub.GATE_Z + 1, "Gym League", "Step up to begin", ChatFormatting.GOLD);
+        sign(level, ArenaHub.GATE_X, 21, ArenaHub.GATE_Z + 1, "The Arena", "Step up to fight", ChatFormatting.GOLD);
         sign(level, ArenaHub.SHOP_X, 21, ArenaHub.SHOP_Z + 8, "My Gym", "Type /arena to build yours", ChatFormatting.AQUA);
-        sign(level, ArenaHub.HALL_X, 23, ArenaHub.HALL_Z, "Hall of Fame", "Opens later", ChatFormatting.GRAY);
+        sign(level, ArenaHub.HALL_X, 23, ArenaHub.HALL_Z, "Leaderboard", "Type /arena to see it", ChatFormatting.RED);
         sign(level, ArenaHub.TOWER_X, 28, ArenaHub.TOWER_Z, "Watch", "Opens later", ChatFormatting.GRAY);
     }
 

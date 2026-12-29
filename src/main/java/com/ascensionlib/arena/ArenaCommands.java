@@ -6,7 +6,7 @@ import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.GameProfileArgument;
 import net.minecraft.network.chat.Component;
 
-/** {@code /arena}: there and back. {@code /arena rebuild} is for staff and mends the island. */
+/** {@code /arena}: there and back. For staff: {@code rebuild} mends the island, {@code season next confirm} ends the season of the ranks. */
 public final class ArenaCommands {
     private ArenaCommands() {}
 
@@ -14,7 +14,10 @@ public final class ArenaCommands {
     public static void register() {
         ArenaWorld.register();
         ArenaFight.register();
+        Duel.register();
+        Duels.register();
         BattleStages.register();
+        ArenaLogs.register();
         ArenaWeb.register();
         for (var gym : Gym.ALL) AceMoves.house(gym.move().name(), gym.move().spec(), gym.script());
         CommandRegistrationCallback.EVENT.register((dispatcher, registry, environment) -> dispatcher.register(Commands.literal("arena")
@@ -34,6 +37,14 @@ public final class ArenaCommands {
                     }
                     return 1;
                 })))
+                .then(Commands.literal("season").requires(source -> source.hasPermission(3)).then(Commands.literal("next").executes(ctx -> {
+                    ctx.getSource().sendSuccess(() -> Component.literal("This ends season " + Ranks.season() + " for everybody: they start one rank lower. It cannot be undone. Type /arena season next confirm to do it."), false);
+                    return 1;
+                }).then(Commands.literal("confirm").executes(ctx -> {
+                    int season = Ranks.nextSeason();
+                    ctx.getSource().sendSuccess(() -> Component.literal("Season " + season + " of The Arena has begun."), true);
+                    return 1;
+                }))))
                 .then(Commands.literal("rebuild").requires(source -> source.hasPermission(2)).executes(ctx -> {
                     ArenaWorld.raise();
                     ctx.getSource().sendSuccess(() -> Component.literal("The island is being mended."), true);
