@@ -58,7 +58,7 @@ final class MasterCard {
             if (player != null) DUE.put(player.getUUID(), new Due(event.getPokemon().getUuid(), player.server.getTickCount() + LEVEL_TICKS));
         });
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> server.execute(() -> joined(handler.getPlayer())));
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> { DUE.remove(handler.getPlayer().getUUID()); SHOWN.remove(handler.getPlayer().getUUID()); });
+        com.ascensionlib.Departures.onLeave((server, player) -> { DUE.remove(player.getUUID()); SHOWN.remove(player.getUUID()); });
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> { DUE.clear(); SHOWN.clear(); });
         ServerTickEvents.END_SERVER_TICK.register(MasterCard::tick);
         on("ready", player -> { var page = page(player); if (page != null) WebUi.emit(player, "masterView", page); });

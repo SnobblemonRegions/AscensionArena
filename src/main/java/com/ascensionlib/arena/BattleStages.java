@@ -16,7 +16,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
 
@@ -34,7 +33,7 @@ final class BattleStages {
     static void register() {
         CobblemonEvents.BATTLE_STARTED_PRE.subscribe(Priority.LOWEST, (Consumer<BattleStartedEvent.Pre>) event -> players(event.getBattle()));
         CobblemonEvents.BATTLE_ENDED.subscribe((Consumer<BattleEndedEvent>) event -> SHOWN.values().removeIf(battle -> battle == event.getBattle()));
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> SHOWN.remove(handler.getPlayer().getUUID()));
+        com.ascensionlib.Departures.onLeave((server, player) -> SHOWN.remove(player.getUUID()));
         SignatureStage.onStage(BattleStages::frame);
     }
 
