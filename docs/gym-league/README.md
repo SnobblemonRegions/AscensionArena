@@ -10,10 +10,10 @@ Status: a small version can be played (three gyms, three hearts), closed to play
 - The small version comes first, with three kinds of leader and three hearts, so the owner can judge the leaders before the rest is built.
 
 ## Fights between players (owner, 2026-12-28; drawn by the scripts in `ranked-mocks/`)
-The Arena is a game mode where players go to fight each other. Built so far: **Standard, normal and ranked**, **custom lobbies** and **practice**. Draft and Watch say "Opens later" on the pages; the campaign is not on them yet.
+The Arena is a game mode where players go to fight each other. Built so far: **Standard** and **Draft**, each normal and ranked, **custom lobbies** and **practice**. Watch says "Opens later" on the pages; the campaign is not on them yet.
 
-**For players.** `/arena`, then **Play**: tick Normal, Ranked or both, and press **Find a fight**. The search goes on while you walk around The Arena, and stops when you leave it. Both players see both teams, pick who goes first and have 20 seconds to get ready.
-- Six Pokemon of your own; level 50 copies fight, with full health and without Ascension modifiers. Nothing happens to your own. No bag items. Ranked allows one legendary for each team, and mythical Pokemon count as legendary.
+**For players.** `/arena`, then **Play**: tick the modes you like, and press **Find a fight**. The search goes on while you walk around The Arena, and stops when you leave it. Both players see both teams, pick who goes first and have 20 seconds to get ready.
+- **Standard:** six Pokemon of your own; level 50 copies fight, with full health and without Ascension modifiers. Nothing happens to your own. No bag items. Ranked allows one legendary for each team, and mythical Pokemon count as legendary.
 - 45 seconds for each turn, with a warning at 20 and 10. Then a move is picked for you; the third time in a row you lose. If both run out together, nobody wins. A fight that takes an hour is a draw.
 - Leaving in any way is a loss, from the moment the fight is found. The server stopping is nobody's loss.
 - The fight is held in the gym one of the two built (My Gym), or in the stadium.
@@ -33,8 +33,16 @@ The Arena is a game mode where players go to fight each other. Built so far: **S
 
 **Finding a fight.** Closest rank first, wider every 15 seconds, anybody after 2 minutes (`arena/Matchmaker`). When nobody else is looking, the others get a chat line with **[Join]**, at most every 3 minutes, without the name.
 
+**Draft.** Both choose their teams from the same 20 lent Pokemon (`LentPokemon`: 2 legendary, 3 epic, 5 rare, 5 uncommon, 5 common), so nobody needs a party. `arena/Draft` holds the rules without Minecraft, and `DraftTest` checks them.
+- Each player bans 2 cards, then they pick 1, 2, 2, 2, 2, 2, 1. Whoever bans second picks first; who that is, is chance. What one takes, the other cannot have.
+- 30 seconds for each turn. When they are up, the rest is picked by chance (never a legendary) and nobody loses for it. Leaving does count as a loss.
+- Ranked allows one legendary for each team. Banning one is always allowed.
+- Then both see the teams and choose who goes first, as in Standard.
+- Draft has its own rank and leaderboard: the store keeps them as ladder `draft` next to `standard`, under the same rules, nights and seasons. The menu shows the ladder the player has come further on.
+- When two players could meet in Standard and in Draft, ranked comes before normal, then the ladder where they are closer, then chance.
+
 **Custom lobbies and practice.** Play, then **Custom lobby** or **Practice**: the same page (drawn after `ranked-mocks`), with an empty seat or with a bot in it. No Trainer Points.
-- The host picks the level (50, 100 or as they are), 1, 3 or 6 Pokemon each, legendaries (none, 1 each, any), the time for a turn (45 or 90 seconds, or no limit) and one of four stadiums. `arena/Rules` holds the choices, and `RulesTest` checks them; the playlists use fixed ones.
+- The host picks the teams (own or Draft; with 1 or 3 Pokemon each there are fewer picks), the level (50, 100 or as they are), 1, 3 or 6 Pokemon each, legendaries (none, 1 each, any), the time for a turn (45 or 90 seconds, or no limit) and one of four stadiums. `arena/Rules` holds the choices, and `RulesTest` checks them; the playlists use fixed ones.
 - **Invite a player** lists who is online, without staff who made themselves invisible. The invited get a chat line with **[Join]** (`/arena join <host>`), which brings them to The Arena. It is good for 5 minutes and one time; the same player can be asked again after 30 seconds.
 - The guest agrees with **I'm ready**. Any changed rule takes that back. The host can give the seat away.
 - With 1 or 3 Pokemon each, both players see the whole parties and have 40 seconds to pick who goes and in what order. Whoever picks too few gets the first ones of the party.
@@ -44,7 +52,7 @@ The Arena is a game mode where players go to fight each other. Built so far: **S
 
 **Where things are.** `Duels` (queue and pages), `Lobby` (one lobby, invitations), `Duel` (one fight), `Ranks` (standings, the night, seasons), `Pitches` (shared with the gym fights). Tables `arena_standings`, `arena_duels`, `arena_seasons` in AscensionLib's store. The page is `ascensionlib_duel` in SnobbleGUIOverhaul (`tools/gen_ui_duel.py`); the menu is on `ascensionlib_arena`.
 
-**Decided, not built:** Draft (its own rank, and as teams for a lobby), watching fights, a campaign against bots, decorations for My Gym that come with a new rank. No money or items as rewards.
+**Decided, not built:** watching fights, a campaign against bots, decorations for My Gym that come with a new rank. No money or items as rewards.
 
 ## The small version
 **For players.** `/arena` (or the gate on the island) opens the menu. Pick one Pokemon of your own as your Ace, give it a move of its own if you like, then keep 2, 2 and 1 lent Pokemon from three packs of five cards. Beat the three

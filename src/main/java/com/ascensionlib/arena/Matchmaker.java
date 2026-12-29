@@ -1,29 +1,42 @@
 package com.ascensionlib.arena;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
 /** Who fights whom: the closest rank first, and further away the longer somebody has waited. */
 final class Matchmaker {
     enum Mode {
-        NORMAL("Standard Normal"), RANKED("Standard Ranked"), LOBBY("Custom fight");
+        NORMAL("Standard Normal", Rules.NORMAL, false), RANKED("Standard Ranked", Rules.RANKED, true), DRAFT("Draft Normal", Rules.DRAFT, false), DRAFT_RANKED("Draft Ranked", Rules.DRAFT_RANKED, true),
+        /** By the rules of its host. */
+        LOBBY("Custom fight", null, false);
 
         final String word;
+        final Rules rules;
+        final boolean ranked;
 
-        Mode(String word) { this.word = word; }
+        Mode(String word, Rules rules, boolean ranked) {
+            this.word = word;
+            this.rules = rules;
+            this.ranked = ranked;
+        }
     }
 
-    /** Somebody looking for a fight. {@code level}: {@link Ladder#level}. {@code since}: when they began, in milliseconds. */
-    record Ticket(UUID player, Set<Mode> modes, int level, long since) {
-        Ticket { modes = Set.copyOf(modes); }
+    /** Somebody looking for a fight. {@code levels}: the modes they play, each with their {@link Ladder#level} in it. {@code since}: when they began, in milliseconds. */
+    record Ticket(UUID player, Map<Mode, Integer> levels, long since) {
+        Ticket { levels = Map.copyOf(levels); }
+
+        Set<Mode> modes() { return levels.keySet(); }
     }
 
     record Match(Ticket one, Ticket other, Mode mode) {}
 
     /** Whether two players have had all the ranked fights that count today. */
-    interface Tired { boolean test(UUID one, UUID other); }
+    interface Tired { boolean test(Mode mode, UUID one, UUID other); }
 
     /** How far apart two may be at first, how much further after every {@link #WIDER} milliseconds, and when anybody will do. */
     static final int NEAR = 200, MORE = 200;
@@ -43,17 +56,28 @@ final class Matchmaker {
         for (int i = 0; i < all.size(); i++) for (int j = i + 1; j < all.size(); j++) {
             Ticket one = all.get(i), other = all.get(j);
             long since = Math.min(one.since, other.since);
-            int gap = Math.abs(one.level - other.level);
-            if (gap > reach(now - since) || best != null && (gap > bestGap || gap == bestGap && since >= bestSince)) continue;
-            Mode mode = null;
-            // a fight that would bring no Trainer Points is the last choice
-            if (one.modes.contains(Mode.RANKED) && other.modes.contains(Mode.RANKED) && (now - since >= TIRED || !tired.test(one.player, other.player))) mode = Mode.RANKED;
-            else if (one.modes.contains(Mode.NORMAL) && other.modes.contains(Mode.NORMAL)) mode = Mode.NORMAL;
+            var mode = mode(one, other, now - since, tired);
             if (mode == null) continue;
+            int gap = gap(one, other, mode);
+            if (best != null && (gap > bestGap || gap == bestGap && since >= bestSince)) continue;
             best = new Match(one, other, mode);
             bestGap = gap;
             bestSince = since;
         }
         return best;
+    }
+
+    private static int gap(Ticket one, Ticket other, Mode mode) { return Math.abs(one.levels.get(mode) - other.levels.get(mode)); }
+
+    /** What these two would play now, or null: ranked before normal, then where they are closer. When Standard and Draft are as good, it is one as often as the other. */
+    private static Mode mode(Ticket one, Ticket other, long waited, Tired tired) {
+        var able = new ArrayList<Mode>();
+        for (var mode : Mode.values()) {
+            if (!one.levels.containsKey(mode) || !other.levels.containsKey(mode) || gap(one, other, mode) > reach(waited)) continue;
+            // a fight that would bring no Trainer Points is the last choice
+            if (!mode.ranked || waited >= TIRED || !tired.test(mode, one.player, other.player)) able.add(mode);
+        }
+        int coin = (one.since + other.since) % 2 == 0 ? 1 : -1;
+        return able.stream().min(Comparator.comparing((Mode mode) -> !mode.ranked).thenComparing(mode -> gap(one, other, mode)).thenComparing(mode -> coin * mode.ordinal())).orElse(null);
     }
 }

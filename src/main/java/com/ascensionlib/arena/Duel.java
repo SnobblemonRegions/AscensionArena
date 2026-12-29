@@ -42,12 +42,14 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Two players against each other, or one against a bot: both see the teams and pick who goes, then they are taken to a pitch and fight by their {@link Rules}. Both sides are copies, made the moment the
+ * Two players against each other, or one against a bot. In a {@link Draft} they choose their teams first. Then both see the teams and pick who goes, then they are taken to a pitch and fight by their {@link Rules}. Both sides are copies, made the moment the
  * fight is found, so nothing reaches a Pokemon anybody owns and nobody changes their team after seeing the other one. Whoever leaves from then on has lost.
  */
 final class Duel {
@@ -55,10 +57,10 @@ final class Duel {
     /** Seconds to get ready: to say who goes first, and to pick some out of a bigger party. */
     static final int LOOK = 20, LOOK_PICKING = 40;
     static final int MISSED = 3;
-    private static final int READY = 40, SLOWEST = 600, LINGER = 70, DROPPED = 5, LONGEST = 60 * 60 * 20;
+    private static final int READY = 40, SLOWEST = 600, LINGER = 70, DROPPED = 5, BOT_THINKS = 40, LONGEST = 60 * 60 * 20;
     private static final String FAILED = "The fight could not start. Nobody lost anything.";
 
-    enum Phase { FOUND, WALK, FIGHT, OVER }
+    enum Phase { DRAFT, FOUND, WALK, FIGHT, OVER }
 
     /** One Pokemon of a team, as the page shows it. */
     record Shown(String sprite, String name) {}
@@ -69,28 +71,33 @@ final class Duel {
         final ArenaStanding standing;
         /** Who plays this side, null for a player. A bot is one of the gym leaders, with lent Pokemon. */
         final Gym bot;
-        final List<BattlePokemon> team;
-        final List<Shown> shown;
-        final List<String> species;
-        final List<Boolean> legend;
+        /** Empty until the draft is over. */
+        List<BattlePokemon> team;
+        List<Shown> shown;
+        List<String> species;
+        List<Boolean> legend;
         /** Places in the team: who goes, the first of them first. */
         List<Integer> picks;
         boolean ready;
         private int waited, missed;
 
-        private Side(ServerPlayer player, Rules rules) { this(player.getUUID(), player.getGameProfile().getName(), Ranks.of(player.getUUID()), null, party(player), rules, rules.level()); }
+        private Side(ServerPlayer player, Rules rules) { this(player.getUUID(), player.getGameProfile().getName(), Ranks.of(Ranks.ladder(rules), player.getUUID()), null, rules.draft() ? List.of() : party(player), rules, rules.level()); }
 
         private Side(UUID player, String name, ArenaStanding standing, Gym bot, List<Pokemon> party, Rules rules, int level) {
             this.player = player;
             this.name = name;
             this.standing = standing;
             this.bot = bot;
+            ready = bot != null;
+            bring(party, rules, level);
+        }
+
+        private void bring(List<Pokemon> party, Rules rules, int level) {
             team = party.stream().map(mon -> ArenaFight.copy(mon, level)).toList();
             shown = party.stream().map(mon -> new Shown(BoxWeb.sprite(mon), mon.getDisplayName(false).getString())).toList();
             species = party.stream().map(mon -> mon.getSpecies().getResourceIdentifier().getPath()).toList();
             legend = legends(party);
             picks = rules.first(legend);
-            ready = bot != null;
         }
 
         private ProgressionStore.Fighter fighter() { return new ProgressionStore.Fighter(player, name, species); }
@@ -109,7 +116,9 @@ final class Duel {
     final String gym;
     /** False when these two have had all the fights that count today. */
     final boolean counts;
-    Phase phase = Phase.FOUND;
+    /** Null when both bring their own. */
+    final Draft draft;
+    Phase phase;
     private int slot = -1, left, fought, sinceEnd = -1;
     private PokemonBattle battle;
     private NPCEntity leader;
@@ -122,11 +131,13 @@ final class Duel {
         this.mode = mode;
         this.rules = rules;
         sides = List.of(one, other);
-        left = 20 * (people().stream().anyMatch(side -> side.team.size() > rules.count()) ? LOOK_PICKING : LOOK);
+        draft = rules.draft() ? new Draft(Draft.deal(LentPokemon.all(), rules.legends(), ThreadLocalRandom.current()), rules.count(), rules.legends()) : null;
+        phase = draft == null ? Phase.FOUND : Phase.DRAFT;
+        left = 20 * (draft != null ? Draft.SECONDS : people().stream().anyMatch(side -> side.team.size() > rules.count()) ? LOOK_PICKING : LOOK);
         // the stage picks the same way: at home with the second side, or else with the first
         var home = !rules.gym().isEmpty() ? null : Optional.ofNullable(GymEditor.of(other.player, other.name)).orElseGet(() -> GymEditor.of(one.player, one.name));
         gym = home == null ? "" : home.get("name").getAsString();
-        counts = mode != Matchmaker.Mode.RANKED || !Ranks.tired(one.player, other.player);
+        counts = !mode.ranked || !Ranks.tired(Ranks.ladder(rules), one.player, other.player);
         for (var side : people()) DUELS.put(side.player, this);
     }
 
@@ -145,7 +156,10 @@ final class Duel {
 
     Side other(Side side) { return side == sides.getFirst() ? sides.getLast() : sides.getFirst(); }
 
-    /** Seconds until the fight begins by itself. */
+    /** Whether they are still getting ready, and the page about it is the one to show. */
+    boolean preparing() { return phase == Phase.DRAFT || phase == Phase.FOUND; }
+
+    /** Seconds until the turn of a draft is over, or until the fight begins by itself. */
     int seconds() { return Math.max(0, (left + 19) / 20); }
 
     // ------------------------------------------------------------------ who may
@@ -196,7 +210,7 @@ final class Duel {
     /** Both are on the island and may fight: {@link Duels} has checked. */
     static void found(ServerPlayer one, ServerPlayer other, Matchmaker.Mode mode) {
         boolean swap = ThreadLocalRandom.current().nextBoolean();                       // whose gym it is
-        var rules = mode == Matchmaker.Mode.RANKED ? Rules.RANKED : Rules.NORMAL;
+        var rules = mode.rules;
         new Duel(mode, rules, new Side(swap ? other : one, rules), new Side(swap ? one : other, rules));
     }
 
@@ -210,11 +224,42 @@ final class Duel {
         Collections.shuffle(lent);
         var team = new ArrayList<Pokemon>();
         for (var one : lent) {
-            if (team.size() == rules.count()) break;
+            if (rules.draft() || team.size() == rules.count()) break;
             var mon = one.make();
             if (!legend(mon) || team.stream().filter(Duel::legend).count() < rules.legends()) team.add(mon);
         }
         new Duel(Matchmaker.Mode.LOBBY, rules, new Side(player, rules), new Side(UUID.randomUUID(), bot.leader(), Ladder.fresh(), bot, team, rules, level));
+    }
+
+    // ------------------------------------------------------------------ the draft
+    /** Settles what this player marked. */
+    void lock(MinecraftServer server, Side side) { if (draft.lock(sides.indexOf(side))) turned(server); }
+
+    /** The next turn has begun, or all is picked and both get to see the teams. */
+    private void turned(MinecraftServer server) {
+        left = 20 * Draft.SECONDS;
+        if (draft.done()) {
+            for (int i = 0; i < 2; i++) sides.get(i).bring(draft.team(i).stream().map(card -> LentPokemon.of(draft.cards.get(card).species()).make()).toList(), rules, rules.level());
+            phase = Phase.FOUND;
+            left = 20 * LOOK;
+        }
+        for (var side : people()) {
+            var player = server.getPlayerList().getPlayer(side.player);
+            if (player == null) continue;
+            if (draft.done() || draft.turnOf(sides.indexOf(side))) player.playNotifySound(SoundEvents.NOTE_BLOCK_BELL.value(), SoundSource.PLAYERS, .7f, 1.4f);
+            Duels.refresh(player);
+        }
+    }
+
+    /** False when somebody left, and lost by it. */
+    private boolean allHere(MinecraftServer server) {
+        for (var side : people()) {
+            var player = server.getPlayerList().getPlayer(side.player);
+            if (player != null && ArenaWorld.here(player.level())) continue;
+            lost(side, side.name + " left the fight.");
+            return false;
+        }
+        return true;
     }
 
     /** A press on a Pokemon of the player's own. */
@@ -232,14 +277,17 @@ final class Duel {
 
     private void tick(MinecraftServer server) {
         switch (phase) {
+            case DRAFT -> {
+                if (!allHere(server)) return;
+                left--;
+                boolean bot = sides.get(draft.turn().side()).bot != null;
+                if (left <= 0 || bot && left <= 20 * Draft.SECONDS - BOT_THINKS) {
+                    draft.auto(ThreadLocalRandom.current());
+                    turned(server);
+                } else if (left % 20 == 0) for (var side : people()) Duels.refresh(server.getPlayerList().getPlayer(side.player));
+            }
             case FOUND -> {
-                for (var side : people()) {
-                    var player = server.getPlayerList().getPlayer(side.player);
-                    if (player == null || !ArenaWorld.here(player.level())) {
-                        lost(side, side.name + " left the fight.");
-                        return;
-                    }
-                }
+                if (!allHere(server)) return;
                 if (--left > 0 && !sides.stream().allMatch(side -> side.ready)) {
                     if (left % 20 == 0) for (var side : people()) Duels.refresh(server.getPlayerList().getPlayer(side.player));
                     return;
@@ -422,7 +470,7 @@ final class Duel {
     private void settle() {
         if (settled || loser == null) return;
         settled = true;
-        if (mode == Matchmaker.Mode.RANKED) result = Ranks.settle(id, other(loser).fighter(), loser.fighter());
+        if (mode.ranked) result = Ranks.settle(Ranks.ladder(rules), id, other(loser).fighter(), loser.fighter());
     }
 
     private void close(MinecraftServer server) {

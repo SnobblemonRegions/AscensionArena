@@ -10,10 +10,12 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class MatchmakerTest {
-    private static final Matchmaker.Tired NEVER = (a, b) -> false, ALWAYS = (a, b) -> true;
+    private static final Matchmaker.Tired NEVER = (mode, a, b) -> false, ALWAYS = (mode, a, b) -> true;
     private static final Set<Mode> BOTH = Set.of(Mode.NORMAL, Mode.RANKED), NORMAL = Set.of(Mode.NORMAL), RANKED = Set.of(Mode.RANKED);
 
-    private static Ticket ticket(Set<Mode> modes, int level, long since) { return new Ticket(UUID.randomUUID(), modes, level, since); }
+    private static Ticket ticket(Set<Mode> modes, int level, long since) { return ticket(modes.stream().collect(java.util.stream.Collectors.toMap(mode -> mode, mode -> level)), since); }
+
+    private static Ticket ticket(java.util.Map<Mode, Integer> levels, long since) { return new Ticket(UUID.randomUUID(), levels, since); }
 
     @Test void nobodyFightsAloneOrInDifferentModes() {
         assertNull(Matchmaker.find(List.of(), 0, NEVER));
@@ -38,6 +40,17 @@ class MatchmakerTest {
     private static Set<Ticket> pair(List<Ticket> all, long now) {
         var match = Matchmaker.find(all, now, NEVER);
         return Set.of(match.one(), match.other());
+    }
+
+    @Test void standardAndDraftKeepTheirOwnRanks() {
+        assertNull(Matchmaker.find(List.of(ticket(RANKED, 0, 0), ticket(Set.of(Mode.DRAFT_RANKED), 0, 0)), 999_999, NEVER));
+        var one = ticket(java.util.Map.of(Mode.RANKED, 1000, Mode.DRAFT_RANKED, 300), 0);
+        assertEquals(Mode.DRAFT_RANKED, Matchmaker.find(List.of(one, ticket(java.util.Map.of(Mode.RANKED, 1100, Mode.DRAFT_RANKED, 350), 0)), 0, NEVER).mode(), "where they are closer");
+        assertEquals(Mode.RANKED, Matchmaker.find(List.of(one, ticket(java.util.Map.of(Mode.RANKED, 1100, Mode.DRAFT_RANKED, 900), 0)), 0, NEVER).mode());
+        assertEquals(Mode.DRAFT_RANKED, Matchmaker.find(List.of(one, ticket(java.util.Map.of(Mode.RANKED, 1000, Mode.DRAFT_RANKED, 300), 0)), 0, (mode, a, b) -> mode == Mode.RANKED).mode(), "tired of each other in one only");
+        var all = Set.of(Mode.NORMAL, Mode.RANKED, Mode.DRAFT, Mode.DRAFT_RANKED);
+        assertEquals(Mode.RANKED, Matchmaker.find(List.of(ticket(all, 0, 0), ticket(all, 0, 2)), 5, NEVER).mode());
+        assertEquals(Mode.DRAFT_RANKED, Matchmaker.find(List.of(ticket(all, 0, 0), ticket(all, 0, 1)), 5, NEVER).mode());
     }
 
     @Test void theSearchGetsWiderEveryFifteenSeconds() {

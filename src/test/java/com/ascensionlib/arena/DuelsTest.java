@@ -75,7 +75,7 @@ class DuelsTest {
     @Test void aFullBoardFitsInOneMessage() {
         var board = new ArrayList<Ranked>();
         for (int i = 0; i < 300; i++) board.add(new Ranked(UUID.randomUUID(), "Sixteen_Letters_", i + 1, at(Math.max(0, 2900 - i * 10), 0, 1200)));
-        var lines = Duels.lines(board, board.get(3).playerId());
+        var lines = Duels.lines(Ranks.STANDARD, board, board.get(3).playerId());
         assertTrue(lines.getFirst().head().equals("Master"));
         assertEquals(50, lines.stream().filter(line -> line.head().isEmpty()).count());
         assertTrue(new Gson().toJson(lines).length() < 20_000, "" + new Gson().toJson(lines).length());

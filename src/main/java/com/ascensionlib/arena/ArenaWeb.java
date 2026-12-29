@@ -261,14 +261,14 @@ final class ArenaWeb {
     record Page(String at, int hearts, List<Boolean> lives, boolean started, String button, Slot ace, int badges, List<GymCard> gyms, GymCard gym, List<Mon> party, List<Card> cards, int pack,
                 List<String> packs, int keeps, int marked, List<Slot> slots, Result result, boolean asking, Note note, AceMoves.Shown move, GymEditor.Shown my, Duels.Dock dock) {}
 
-    private static String name(String species) {
+    static String name(String species) {
         var found = PokemonSpecies.INSTANCE.getByName(species);
         return found == null ? species : found.getTranslatedName().getString();
     }
 
-    private static String sprite(String species) { return "s:" + species + ":0"; }
+    static String sprite(String species) { return "s:" + species + ":0"; }
 
-    private static String capital(String word) { return Character.toUpperCase(word.charAt(0)) + word.substring(1); }
+    static String capital(String word) { return Character.toUpperCase(word.charAt(0)) + word.substring(1); }
 
     private static Card card(String species, boolean on) {
         var lent = LentPokemon.of(species);

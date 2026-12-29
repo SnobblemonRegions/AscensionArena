@@ -6,9 +6,11 @@ import com.ascensionlib.web.GuiPresence;
 import com.ascensionlib.web.WebUi;
 import com.cobbleascend.store.ProgressionStore.ArenaStanding;
 import com.cobbleascend.store.ProgressionStore.Ranked;
+import com.cobblemon.mod.common.api.moves.Moves;
 import com.cobblemon.mod.common.battles.BattleRegistry;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -28,11 +30,13 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 
-/** Finding a fight against another player, and the pages around it (native page {@code ascensionlib_duel}): the modes, the ranks, the leaderboard, a {@link Lobby}, a fight that was found, and how it went. */
+/** Finding a fight against another player, and the pages around it (native page {@code ascensionlib_duel}): the modes, the ranks, the leaderboard, a {@link Lobby}, a {@link Draft}, a fight that was found, and how it went. */
 final class Duels {
     private static final class View {
         final Set<Matchmaker.Mode> modes = EnumSet.of(Matchmaker.Mode.NORMAL, Matchmaker.Mode.RANKED);
         String at = "play";
+        /** The ladder whose ranks and leaderboard they look at. */
+        String ladder = Ranks.STANDARD;
         After after;
         ArenaWeb.Note note;
     }
@@ -70,8 +74,12 @@ final class Duels {
         });
         on("mode", (p, v, o) -> {
             if (LOOKING.containsKey(p.getUUID())) return;
-            var mode = WebUi.str(o, "m", 8).equals("ranked") ? Matchmaker.Mode.RANKED : Matchmaker.Mode.NORMAL;
-            if (!v.modes.remove(mode)) v.modes.add(mode);
+            String word = WebUi.str(o, "m", 16);
+            for (var mode : Matchmaker.Mode.values()) if (mode.rules != null && mode.name().equalsIgnoreCase(word) && !v.modes.remove(mode)) v.modes.add(mode);
+        });
+        on("ladder", (p, v, o) -> {
+            String ladder = WebUi.str(o, "l", 16);
+            if (Ranks.LADDERS.contains(ladder)) v.ladder = ladder;
         });
         on("find", (p, v, o) -> {
             v.at = "play";
@@ -83,11 +91,20 @@ final class Duels {
         on("lead", (p, v, o) -> {
             String n = WebUi.str(o, "n", 1);
             var duel = Duel.of(p.getUUID());
-            if (duel != null && n.matches("[0-5]")) duel.press(duel.side(p.getUUID()), Integer.parseInt(n));
+            if (duel != null && duel.phase == Duel.Phase.FOUND && n.matches("[0-5]")) duel.press(duel.side(p.getUUID()), Integer.parseInt(n));
+        });
+        on("card", (p, v, o) -> {
+            String n = WebUi.str(o, "n", 2);
+            var duel = Duel.of(p.getUUID());
+            if (duel != null && duel.phase == Duel.Phase.DRAFT && n.matches("[0-9]{1,2}")) duel.draft.press(duel.sides.indexOf(duel.side(p.getUUID())), Integer.parseInt(n));
+        });
+        on("lock", (p, v, o) -> {
+            var duel = Duel.of(p.getUUID());
+            if (duel != null && duel.phase == Duel.Phase.DRAFT) duel.lock(p.getServer(), duel.side(p.getUUID()));
         });
         on("go", (p, v, o) -> {
             var duel = Duel.of(p.getUUID());
-            if (duel == null) return;
+            if (duel == null || duel.phase != Duel.Phase.FOUND) return;
             duel.ready(duel.side(p.getUUID()));
             refresh(p.getServer().getPlayerList().getPlayer(duel.other(duel.side(p.getUUID())).player));
         });
@@ -129,7 +146,7 @@ final class Duels {
             var id = player.getUUID();
             if (!RateLimit.allow(id, "duel", 30, 15) || !ArenaWorld.here(player.level()) || ArenaFight.of(id) != null) return;
             var duel = Duel.of(id);
-            if (duel != null && duel.phase != Duel.Phase.FOUND) return;
+            if (duel != null && !duel.preparing()) return;
             var view = view(id);
             if (!name.equals("ready")) view.note = null;
             action.run(player, view, o);
@@ -170,7 +187,7 @@ final class Duels {
             view(player.getUUID()).note = null;
             return open(player);
         }
-        return duel != null && duel.phase == Duel.Phase.FOUND && open(player);
+        return duel != null && duel.preparing() && open(player);
     }
 
     /** A word on the page, or in chat when no page is open. An empty one only brings the page up to date. */
@@ -197,17 +214,25 @@ final class Duels {
     /** Why this player cannot look for a fight now, or "". */
     private static String refuses(ServerPlayer player, Set<Matchmaker.Mode> modes) {
         if (!ArenaWorld.allowed(player)) return "The Arena is not open yet.";
-        if (modes.isEmpty()) return "Tick Normal or Ranked first.";
+        if (modes.isEmpty()) return "Tick a mode first.";
         if (Duel.busy(player.getUUID()) || BattleRegistry.getBattleByParticipatingPlayer(player) != null) return "Finish your battle first.";
         if (Lobby.of(player.getUUID()) != null) return "Leave your lobby first.";
-        return Duel.refuses(player, modes.contains(Matchmaker.Mode.RANKED) ? Rules.RANKED : Rules.NORMAL);
+        return unfit(player, modes);
+    }
+
+    /** Why this player's party does not fit all of these modes, or "". */
+    private static String unfit(ServerPlayer player, Set<Matchmaker.Mode> modes) {
+        String refusal = modes.contains(Matchmaker.Mode.RANKED) ? Duel.refuses(player, Rules.RANKED) : modes.contains(Matchmaker.Mode.NORMAL) ? Duel.refuses(player, Rules.NORMAL) : "";
+        return refusal.isEmpty() ? "" : refusal + " Draft lends you a team.";
     }
 
     private static String look(ServerPlayer player, View view) {
         if (LOOKING.containsKey(player.getUUID())) return "";
         String refusal = refuses(player, view.modes);
         if (!refusal.isEmpty()) return refusal;
-        LOOKING.put(player.getUUID(), new Matchmaker.Ticket(player.getUUID(), view.modes, Ladder.level(Ranks.of(player.getUUID())), System.currentTimeMillis()));
+        var levels = new EnumMap<Matchmaker.Mode, Integer>(Matchmaker.Mode.class);
+        for (var mode : view.modes) levels.put(mode, Ladder.level(Ranks.of(Ranks.ladder(mode.rules), player.getUUID())));
+        LOOKING.put(player.getUUID(), new Matchmaker.Ticket(player.getUUID(), levels, System.currentTimeMillis()));
         call(player);
         return "";
     }
@@ -238,7 +263,7 @@ final class Duels {
             player.sendSystemMessage(Component.literal("You stopped looking for a fight. " + refusal).withStyle(ChatFormatting.RED));
             if (view(ticket.player()).at.equals("play")) refresh(player);
         }
-        for (Matchmaker.Match match; (match = Matchmaker.find(LOOKING.values(), System.currentTimeMillis(), Ranks::tired)) != null; ) {
+        for (Matchmaker.Match match; (match = Matchmaker.find(LOOKING.values(), System.currentTimeMillis(), (mode, a, b) -> Ranks.tired(Ranks.ladder(mode.rules), a, b))) != null; ) {
             stop(match.one().player());
             stop(match.other().player());
             var one = server.getPlayerList().getPlayer(match.one().player());
@@ -269,13 +294,14 @@ final class Duels {
         var view = view(player.getUUID());
         view.after = after(duel.mode, duel.outcome(side), duel.reason(side), duel.other(side).name, side.standing, duel.other(side).standing, duel.result().orElse(null), duel.outcome(side) > 0);
         view.note = null;
+        if (duel.mode.ranked) view.ladder = Ranks.ladder(duel.rules);
         if (!open(player)) player.sendSystemMessage(Component.literal(view.after.title + ". " + view.after.line));
     }
 
     static After after(Matchmaker.Mode mode, int outcome, String reason, String foe, ArenaStanding mine, ArenaStanding theirs, com.cobbleascend.store.ProgressionStore.Duel result, boolean won) {
         String title = outcome > 0 ? "You won!" : outcome < 0 ? "You lost" : "Nobody won", line = !reason.isEmpty() ? reason : outcome > 0 ? "You beat " + foe + "." : outcome < 0 ? foe + " won this one." : "It counts for nothing.";
         String scene = outcome > 0 ? "won" : outcome < 0 ? "lost" : "none";
-        if (mode != Matchmaker.Mode.RANKED) return new After(scene, title, line, false, "", "", null, "", false, List.of(mode == Matchmaker.Mode.LOBBY ? "Lobby fights bring no TP." : "Normal fights bring no TP."), "");
+        if (!mode.ranked) return new After(scene, title, line, false, "", "", null, "", false, List.of(mode == Matchmaker.Mode.LOBBY ? "Lobby fights bring no TP." : "Normal fights bring no TP."), "");
         if (outcome == 0 || result == null)
             return new After(scene, title, line, true, "", "", rank(mine), "", false, List.of(outcome == 0 ? "No TP won or lost." : "The result could not be saved. Your TP stays as it was."), "");
         var before = won ? result.winnerBefore() : result.loserBefore();
@@ -329,19 +355,26 @@ final class Duels {
     /** What the menu says about fighting other players. */
     record Dock(Rank rank, List<Mon> team, String problem, String others, String place, boolean looking, boolean lobby, int season) {}
 
+    /** The menu shows the ladder this player has come further on. */
     static Dock dock(ServerPlayer player) {
+        ArenaStanding standard = Ranks.of(Ranks.STANDARD, player.getUUID()), draft = Ranks.of(Ranks.DRAFT, player.getUUID());
+        boolean better = Ladder.placed(draft) != Ladder.placed(standard) ? Ladder.placed(draft) : Ladder.placed(draft) ? draft.total() > standard.total() : draft.fights() > standard.fights();
+        return dock(player, better ? Ranks.DRAFT : Ranks.STANDARD);
+    }
+
+    private static Dock dock(ServerPlayer player, String ladder) {
         var party = Duel.party(player);
         var team = new ArrayList<Mon>();
         for (var mon : party) team.add(new Mon(BoxWeb.sprite(mon), mon.getDisplayName(false).getString(), Duel.legend(mon)));
         while (team.size() < Rules.PARTY) team.add(new Mon("", "", false));
         boolean mine = looking(player.getUUID());
-        int place = Ranks.place(player.getUUID()), others = looking() - (mine ? 1 : 0);
-        return new Dock(rank(Ranks.of(player.getUUID())), team, Duel.refuses(player, Rules.NORMAL), others == 0 ? mine ? "Nobody else is looking yet" : "Be the first to look" : others == 1 ? "1 player looking now" : others + " players looking now",
+        int place = Ranks.place(ladder, player.getUUID()), others = looking() - (mine ? 1 : 0);
+        return new Dock(rank(Ranks.of(ladder, player.getUUID())), team, Duel.refuses(player, Rules.NORMAL), others == 0 ? mine ? "Nobody else is looking yet" : "Be the first to look" : others == 1 ? "1 player looking now" : others + " players looking now",
                 place == 0 ? "See the best players" : "You're number " + place, mine, Lobby.of(player.getUUID()) != null, Ranks.season());
     }
 
     /** {@code win} and {@code loss}: the Trainer Points at stake, "" when there are none and {@code stake} says why. */
-    record Found(String line, String win, String loss, String stake, String stakeLine, String hint, String turns, String rule, int seconds, boolean ready, boolean otherReady, Fighter you, Fighter other, List<Pick> team) {}
+    record Found(String title, String line, String win, String loss, String stake, String stakeLine, String hint, String turns, String rule, int seconds, boolean ready, boolean otherReady, Fighter you, Fighter other, List<Pick> team) {}
     /** {@code face}: the picture of a bot, "" for a player. */
     record Fighter(String id, String face, String name, Rank rank, List<Mon> team) {}
     /** {@code order}: 1st, 2nd and so on, "" for one that stays behind. {@code barred}: the rules do not allow it. */
@@ -349,12 +382,21 @@ final class Duels {
     /** {@code kind}: player, bot or empty. */
     record Seat(String kind, String id, String face, String name, String line, boolean ready) {}
     /** {@code host}: the reader makes the rules. {@code waits}: why the fight cannot start yet, "" when it can. {@code problem}: why the reader's own party does not fit. */
-    record Room(boolean host, Seat first, Seat second, String level, String count, String legends, String turn, String gym, String bot, boolean ready, String waits, String problem, List<Lobby.Guest> guests) {}
+    record Room(boolean host, Seat first, Seat second, String teams, String level, String count, String legends, String turn, String gym, String bot, boolean ready, String waits, String problem, List<Lobby.Guest> guests) {}
     /** {@code head}: the rank a row opens, "" for the rows below it. */
     record Line(String head, String headLine, int place, String id, String name, String points, int won, int lost, String rate, List<String> uses, boolean you) {}
     record Above(String id, String name, String line, String gap) {}
     record Looking(String time, String wide) {}
-    record Page(String at, Dock dock, boolean normal, boolean ranked, String ticked, String rule, Looking looking, Found found, After after, List<Line> board, Above above, int place, Room lobby, ArenaWeb.Note note) {}
+    /** {@code state}: free, marked, yours, foe, banned or barred. {@code tag}: whose it is. */
+    record Tile(int n, String sprite, String name, String type, String line, String moves, String state, String tag) {}
+    /** {@code state}: taken, next or empty. */
+    record Place(String sprite, String name, String state) {}
+    /** {@code state}: past, now or later. */
+    record Step(String text, boolean yours, boolean ban, String state) {}
+    /** {@code missing}: cards still to mark, -1 when it is the other's turn. */
+    record Drafting(String title, String line, String clock, int missing, boolean ban, String hint, String more, Fighter you, Fighter other, List<Place> yours, List<Place> theirs, List<Tile> cards, List<Step> steps) {}
+    /** {@code dock} has the rank on {@code ladder}; {@code draftRank} is for the page with both. */
+    record Page(String at, Dock dock, String ladder, Rank draftRank, boolean normal, boolean ranked, boolean draft, boolean draftRanked, String ticked, String rule, Looking looking, Drafting drafting, Found found, After after, List<Line> board, Above above, int place, Room lobby, ArenaWeb.Note note) {}
 
     /** The picture of a gym leader. */
     private static String face(Gym bot) { return bot.leader().toLowerCase(java.util.Locale.ROOT); }
@@ -365,7 +407,7 @@ final class Duels {
         var second = lobby.bot != null ? new Seat("bot", "", face(lobby.bot), lobby.bot.leader(), lobby.bot.leads().word + " bot. " + lobby.bot.leads().line, true)
                 : lobby.guest == null ? new Seat("empty", "", "", "Empty seat", "Invite a player or add a bot", false)
                 : new Seat("player", lobby.guest.toString(), "", host ? lobby.guestName : "You", host ? lobby.waits(player.getServer()).endsWith("on the way") ? "On the way" : "Your guest" : "Guest", lobby.ready);
-        return new Room(host, new Seat("player", lobby.host.toString(), "", host ? "You" : lobby.hostName, host ? "Your lobby" : "Makes the rules", true), second, "" + rules.level(), "" + rules.count(), "" + rules.legends(), "" + rules.turn(), rules.gym(),
+        return new Room(host, new Seat("player", lobby.host.toString(), "", host ? "You" : lobby.hostName, host ? "Your lobby" : "Makes the rules", true), second, rules.draft() ? "draft" : "own", "" + rules.level(), "" + rules.count(), "" + rules.legends(), "" + rules.turn(), rules.gym(),
                 lobby.bot == null ? "" : lobby.bot.leads().name().toLowerCase(java.util.Locale.ROOT), lobby.ready, lobby.waits(player.getServer()), Duel.refuses(player, rules), inviting ? Lobby.guests(player) : List.of());
     }
 
@@ -376,11 +418,55 @@ final class Duels {
 
     private static final List<String> ORDER = List.of("1st", "2nd", "3rd", "4th", "5th", "6th");
 
+    /** What a lent Pokemon's card says. */
+    private static Tile tile(int n, String species, String state, String tag) {
+        var lent = LentPokemon.of(species);
+        String moves = String.join(", ", lent.moves().stream().map(Moves::getByName).filter(java.util.Objects::nonNull).map(move -> move.getDisplayName().getString()).toList());
+        return new Tile(n, ArenaWeb.sprite(species), ArenaWeb.name(species), lent.types().getFirst(), String.join(", ", lent.types().stream().map(ArenaWeb::capital).toList()) + ". " + lent.word(), moves, state, tag);
+    }
+
+    private static List<Place> places(Draft draft, int side, int count) {
+        var out = new ArrayList<Place>();
+        for (int card : draft.team(side)) out.add(new Place(ArenaWeb.sprite(draft.cards.get(card).species()), ArenaWeb.name(draft.cards.get(card).species()), "taken"));
+        int next = draft.turnOf(side) && !draft.turn().ban() ? draft.turn().count() : 0;
+        while (out.size() < count) out.add(new Place("", "", next-- > 0 ? "next" : "empty"));
+        return out;
+    }
+
+    private static Drafting drafting(Duel duel, UUID player) {
+        var draft = duel.draft;
+        var side = duel.side(player);
+        int me = duel.sides.indexOf(side);
+        String foe = duel.other(side).name;
+        var turn = draft.turn();
+        boolean mine = turn.side() == me;
+        var cards = new ArrayList<Tile>();
+        for (int i = 0; i < draft.cards.size(); i++) {
+            String state = draft.banned(i) ? "banned" : draft.has(me, i) ? "yours" : draft.has(1 - me, i) ? "foe" : draft.barred(me, i) ? "barred" : mine && draft.marked().contains(i) ? "marked" : "free";
+            cards.add(tile(i, draft.cards.get(i).species(), state, switch (state) {
+                case "banned" -> "Banned";
+                case "yours" -> "Yours";
+                case "foe" -> foe;
+                default -> "";
+            }));
+        }
+        var steps = new ArrayList<Step>();
+        for (int i = 0; i < draft.turns.size(); i++) {
+            var one = draft.turns.get(i);
+            steps.add(new Step(one.ban() ? "Ban " + one.count() : "" + one.count(), one.side() == me, one.ban(), i < draft.at() ? "past" : i == draft.at() ? "now" : "later"));
+        }
+        int legend = draft.legend(me), missing = draft.missing();
+        String hint = turn.ban() ? "Nobody can pick a banned card." : duel.rules.legends() == 1 ? legend < 0 ? "Each team can have 1 legendary." : ArenaWeb.name(draft.cards.get(legend).species()) + " is your 1 legendary." : duel.rules.legends() == 0 ? "There are no legendaries." : "You can take any legendary.";
+        String more = !mine ? foe + (turn.ban() ? " is banning." : " is picking.") : missing > 0 ? (turn.ban() ? "Ban " : "Pick ") + missing + " more" + (missing == 1 ? " card." : " cards.") : "Lock in when you are sure.";
+        return new Drafting((mine ? "Your turn: " + (turn.ban() ? "ban " : "pick ") : foe + (turn.ban() ? " bans " : " picks ")) + turn.count(), duel.mode.word + ". What you take, " + foe + " cannot have.",
+                duel.seconds() + (duel.seconds() == 1 ? " second" : " seconds"), mine ? missing : -1, turn.ban(), hint, more, fighter(side), fighter(duel.other(side)), places(draft, me, duel.rules.count()), places(draft, 1 - me, duel.rules.count()), cards, steps);
+    }
+
     private static Found found(Duel duel, UUID player) {
         var side = duel.side(player);
         var other = duel.other(side);
-        String win = "", loss = "", stake = "No TP at stake", stakeLine = duel.mode == Matchmaker.Mode.RANKED ? "You had your " + Ladder.SAME_OPPONENT + " today." : "Just for fun.";
-        if (duel.mode == Matchmaker.Mode.RANKED && duel.counts) {
+        String win = "", loss = "", stake = "No TP at stake", stakeLine = duel.mode.ranked ? "You had your " + Ladder.SAME_OPPONENT + " today." : "Just for fun.";
+        if (duel.mode.ranked && duel.counts) {
             if (Ladder.placed(side.standing)) {
                 win = "+" + Ladder.win(side.standing, other.standing) + " TP";
                 loss = "-" + Ladder.loss(side.standing, other.standing) + " TP";
@@ -398,12 +484,12 @@ final class Duels {
         }
         String where = !duel.gym.isEmpty() ? " at " + duel.gym : rules.gym().isEmpty() || rules.gym().equals("classic") ? " in the stadium" : " in the " + Character.toUpperCase(rules.gym().charAt(0)) + rules.gym().substring(1) + " Gym";
         String hint = side.ready ? "Your choice is locked in." : all ? "Press a Pokémon to send it out first." : rules.count() == 1 ? "Press the Pokémon that fights." : "Press " + rules.count() + " Pokémon in the order they go.";
-        return new Found(duel.mode.word + where + ". " + rules.levels(), win, loss, stake, stakeLine, hint, rules.turns(),
-                duel.mode != Matchmaker.Mode.RANKED ? "Leaving counts as a loss." : duel.counts ? "Leaving counts as a loss." : "No more TP between you two today.",
+        return new Found(duel.draft == null ? "Fight found!" : "Teams are ready!", duel.mode.word + where + ". " + rules.levels(), win, loss, stake, stakeLine, hint, rules.turns(),
+                !duel.mode.ranked || duel.counts ? "Leaving counts as a loss." : "No more TP between you two today.",
                 duel.seconds(), side.ready, other.ready, fighter(side), fighter(other), team);
     }
 
-    static List<Line> lines(List<Ranked> board, UUID player) {
+    static List<Line> lines(String ladder, List<Ranked> board, UUID player) {
         var out = new ArrayList<Line>();
         String last = "";
         for (var one : board.subList(0, Math.min(BOARD, board.size()))) {
@@ -417,7 +503,7 @@ final class Duels {
             }, 0, "", "", "", 0, 0, "", List.of(), false));
             last = rank;
             String step = s.total() >= Ladder.MASTER ? "" : Ladder.name(s).substring(rank.length() + 1) + ", ";
-            out.add(new Line("", "", one.place(), one.playerId().toString(), one.name(), step + Ladder.points(s), s.wins(), s.fights() - s.wins(), Ladder.winRate(s), Ranks.uses(one.playerId()).stream().map(k -> "s:" + k + ":0").toList(), one.playerId().equals(player)));
+            out.add(new Line("", "", one.place(), one.playerId().toString(), one.name(), step + Ladder.points(s), s.wins(), s.fights() - s.wins(), Ladder.winRate(s), Ranks.uses(ladder, one.playerId()).stream().map(k -> "s:" + k + ":0").toList(), one.playerId().equals(player)));
         }
         return out;
     }
@@ -430,22 +516,25 @@ final class Duels {
         // whoever was in a lobby that is gone, or was inviting for a seat that is taken, is shown the page before it
         if (view.at.equals("invite") && lobby != null && lobby.guest != null) view.at = "lobby";
         if (lobby == null && (view.at.equals("lobby") || view.at.equals("invite"))) view.at = "play";
-        String at = duel != null ? "found" : view.after != null ? "after" : view.at;
+        String at = duel != null ? duel.phase == Duel.Phase.DRAFT ? "draft" : "found" : view.after != null ? "after" : view.at;
         var ticket = LOOKING.get(id);
         long waited = ticket == null ? 0 : (System.currentTimeMillis() - ticket.since()) / 1000;
         int reach = ticket == null ? 0 : Matchmaker.reach(waited * 1000);
         var looking = ticket == null ? null : new Looking(waited / 60 + ":" + (waited % 60 < 10 ? "0" : "") + waited % 60,
                 reach == Integer.MAX_VALUE ? "Anybody will do by now." : reach < Ladder.RANK ? "Players close to your rank first." : "Players up to " + reach / Ladder.RANK + (reach / Ladder.RANK == 1 ? " rank" : " ranks") + " away.");
-        boolean normal = view.modes.contains(Matchmaker.Mode.NORMAL), ranked = view.modes.contains(Matchmaker.Mode.RANKED);
-        var board = at.equals("board") ? Ranks.board() : List.<Ranked>of();
-        int place = at.equals("board") ? Ranks.place(id) : 0;
+        // the page with the modes shows both ranks; the others the ladder that was chosen
+        String ladder = at.equals("ranks") || at.equals("board") ? view.ladder : Ranks.STANDARD;
+        var board = at.equals("board") ? Ranks.board(ladder) : List.<Ranked>of();
+        int place = at.equals("board") ? Ranks.place(ladder, id) : 0;
         Above above = null;
         if (place > 1) {
             var next = board.get(place - 2);
             int gap = next.standing().total() - board.get(place - 1).standing().total() + 1;
             above = new Above(next.playerId().toString(), next.name(), rank(next.standing()).name() + ", " + Ladder.points(next.standing()) + " TP", gap + " TP more puts you ahead.");
         }
-        return new Page(at, dock(player), normal, ranked, normal && ranked ? "2 modes ticked" : normal || ranked ? "1 mode ticked" : "Nothing ticked", Duel.refuses(player, ranked ? Rules.RANKED : Rules.NORMAL), looking, duel == null ? null : found(duel, id), view.after,
-                lines(board, id), above, place, lobby == null ? null : room(lobby, player, at.equals("invite")), view.note);
+        int ticked = view.modes.size();
+        return new Page(at, dock(player, ladder), ladder, rank(Ranks.of(Ranks.DRAFT, id)), view.modes.contains(Matchmaker.Mode.NORMAL), view.modes.contains(Matchmaker.Mode.RANKED), view.modes.contains(Matchmaker.Mode.DRAFT), view.modes.contains(Matchmaker.Mode.DRAFT_RANKED),
+                ticked == 0 ? "Nothing ticked" : ticked == 1 ? "1 mode ticked" : ticked + " modes ticked", unfit(player, view.modes), looking, at.equals("draft") ? drafting(duel, id) : null, at.equals("found") ? found(duel, id) : null, view.after,
+                lines(ladder, board, id), above, place, lobby == null ? null : room(lobby, player, at.equals("invite")), view.note);
     }
 }

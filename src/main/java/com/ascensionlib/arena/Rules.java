@@ -4,32 +4,38 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * What a fight between players is fought by. The host of a lobby changes them ({@link #with}); the playlists always use {@link #NORMAL} and {@link #RANKED}.
+ * What a fight between players is fought by. The host of a lobby changes them ({@link #with}); each playlist always uses the same ones ({@link Matchmaker.Mode}).
  *
  * @param level   what every copy is set to, 0 for as they are
  * @param count   how many Pokemon each side sends into the fight
  * @param legends how many of those may be legendary, {@link #ANY} for no limit
  * @param turn    seconds to choose, 0 for no limit
  * @param gym     the stadium it is fought in, "" for the gym one of the two built
+ * @param draft   whether both choose from the same lent Pokemon ({@link Draft}) instead of bringing their own
  */
-record Rules(int level, int count, int legends, int turn, String gym) {
+record Rules(int level, int count, int legends, int turn, String gym, boolean draft) {
     static final int ANY = 6, PARTY = 6;
-    static final Rules NORMAL = new Rules(50, 6, ANY, 45, ""), RANKED = new Rules(50, 6, 1, 45, ""), LOBBY = new Rules(50, 3, ANY, 90, "classic");
+    static final Rules NORMAL = new Rules(50, 6, ANY, 45, "", false), RANKED = new Rules(50, 6, 1, 45, "", false), LOBBY = new Rules(50, 3, ANY, 90, "classic", false);
+    static final Rules DRAFT = new Rules(50, 6, ANY, 45, "", true), DRAFT_RANKED = new Rules(50, 6, 1, 45, "", true);
     static final List<String> GYMS = List.of("blossom", "glacier", "volcano", "classic");
 
     /** These rules with one of them changed, or the same ones when there is no such choice. */
     Rules with(String rule, String value) {
         return switch (rule + " " + value) {
-            case "level 50", "level 100", "level 0" -> new Rules(Integer.parseInt(value), count, legends, turn, gym);
-            case "count 1", "count 3", "count 6" -> new Rules(level, Integer.parseInt(value), legends, turn, gym);
-            case "legends 0", "legends 1", "legends 6" -> new Rules(level, count, Integer.parseInt(value), turn, gym);
-            case "turn 45", "turn 90", "turn 0" -> new Rules(level, count, legends, Integer.parseInt(value), gym);
-            default -> rule.equals("gym") && GYMS.contains(value) ? new Rules(level, count, legends, turn, value) : this;
+            // lent Pokemon have no level of their own
+            case "teams draft" -> new Rules(level == 0 ? LentPokemon.LEVEL : level, count, legends, turn, gym, true);
+            case "teams own" -> new Rules(level, count, legends, turn, gym, false);
+            case "level 50", "level 100", "level 0" -> draft && value.equals("0") ? this : new Rules(Integer.parseInt(value), count, legends, turn, gym, draft);
+            case "count 1", "count 3", "count 6" -> new Rules(level, Integer.parseInt(value), legends, turn, gym, draft);
+            case "legends 0", "legends 1", "legends 6" -> new Rules(level, count, Integer.parseInt(value), turn, gym, draft);
+            case "turn 45", "turn 90", "turn 0" -> new Rules(level, count, legends, Integer.parseInt(value), gym, draft);
+            default -> rule.equals("gym") && GYMS.contains(value) ? new Rules(level, count, legends, turn, value, draft) : this;
         };
     }
 
     /** Why a party cannot fight by these rules, or "". {@code legend}: for each Pokemon in it, whether it is legendary. */
     String refuses(List<Boolean> legend) {
+        if (draft) return "";
         if (legend.size() < count) return "Put " + count + " Pokémon in your party first. You have " + legend.size() + ".";
         int special = (int) legend.stream().filter(one -> one).count();
         if (legend.size() - special + Math.min(legends, special) >= count) return "";

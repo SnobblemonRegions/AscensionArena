@@ -13,13 +13,23 @@ class RulesTest {
 
     private static List<Boolean> party(String letters) { return letters.chars().mapToObj(c -> c == 'L').toList(); }
 
-    private static Rules rules(int count, int legends) { return new Rules(50, count, legends, 90, "classic"); }
+    private static Rules rules(int count, int legends) { return new Rules(50, count, legends, 90, "classic", false); }
 
     @Test void onlyTheChoicesOnThePageCanBeMade() {
         assertEquals(100, Rules.LOBBY.with("level", "100").level());
         assertEquals("volcano", Rules.LOBBY.with("gym", "volcano").gym());
         for (var wrong : List.of(List.of("level", "101"), List.of("count", "7"), List.of("count", "0"), List.of("legends", "-1"), List.of("turn", "1"), List.of("gym", "../x"), List.of("gym", ""), List.of("", "")))
             assertEquals(Rules.LOBBY, Rules.LOBBY.with(wrong.get(0), wrong.get(1)));
+    }
+
+    @Test void aDraftNeedsNoPartyAndLendsAtALevel() {
+        var draft = Rules.LOBBY.with("level", "0").with("teams", "draft");
+        assertTrue(draft.draft());
+        assertEquals(50, draft.level());
+        assertEquals(draft, draft.with("level", "0"));
+        assertEquals("", draft.refuses(List.of()));
+        assertTrue(draft.with("count", "6").with("legends", "1").with("turn", "45").with("gym", "volcano").with("level", "100").draft());
+        assertFalse(draft.with("teams", "own").draft());
     }
 
     @Test void aPartyThatCannotFightHearsWhy() {
