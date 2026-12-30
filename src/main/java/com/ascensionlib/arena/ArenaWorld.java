@@ -47,7 +47,7 @@ import net.minecraft.world.level.block.LightBlock;
 
 /**
  * The Arena is a world of its own on the same server: a void with one stadium island everybody shares, and a pitch far away from it for every fight that is on.
- * Nothing can be broken, built, hurt or caught in it, and leaving puts a player back exactly where they came from.
+ * Nothing can be broken, built, hurt or caught in it, and leaving puts a player back where they came from (see {@link Landing}).
  */
 final class ArenaWorld {
     static final ResourceKey<Level> DIMENSION = ResourceKey.create(Registries.DIMENSION, ResourceLocation.fromNamespaceAndPath("ascensionlib", "arena"));
@@ -168,7 +168,7 @@ final class ArenaWorld {
         if (page && !Duels.show(player)) ArenaWeb.open(player);
     }
 
-    /** Back to where the player came in from, or to the world's spawn when that place is gone. */
+    /** Back to where the player came in from, or to the world's spawn when that place is gone or nothing there is safe to stand on. */
     static void leave(ServerPlayer player) {
         if (!here(player.level()) || Duel.busy(player.getUUID())) return;
         Duels.stop(player.getUUID());
@@ -178,8 +178,13 @@ final class ArenaWorld {
         player.stopRiding();
         player.fallDistance = 0;
         if (level != null) {
-            player.teleportTo(level, from.returnX(), from.returnY(), from.returnZ(), Set.of(), from.returnYaw(), 0f);
-            return;
+            double y = Landing.height(player, level, from.returnX(), from.returnY(), from.returnZ());
+            if (!Double.isNaN(y)) {
+                player.teleportTo(level, from.returnX(), y, from.returnZ(), Set.of(), from.returnYaw(), 0f);
+                if (y != from.returnY()) player.sendSystemMessage(Component.literal("You came in from the air, so you are back on the ground below."));
+                return;
+            }
+            player.sendSystemMessage(Component.literal("There is no safe ground where you came in, so you are at spawn."));
         }
         var spawn = server.overworld().getSharedSpawnPos();
         player.teleportTo(server.overworld(), spawn.getX() + .5, spawn.getY(), spawn.getZ() + .5, Set.of(), server.overworld().getSharedSpawnAngle(), 0f);
