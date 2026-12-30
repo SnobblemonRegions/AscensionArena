@@ -439,7 +439,7 @@ final class Duels {
     record Mon(String sprite, String name, boolean legend) {}
 
     /** What the menu says about fighting other players. */
-    record Dock(Rank rank, List<Mon> team, String problem, String others, String place, String live, boolean looking, boolean lobby, int season) {}
+    record Dock(Rank rank, List<Mon> team, String problem, String others, String place, String live, boolean looking, boolean lobby, int season, Show show) {}
 
     /** The menu shows the ladder this player has come further on. */
     static Dock dock(ServerPlayer player) {
@@ -456,7 +456,7 @@ final class Duels {
         boolean mine = looking(player.getUUID());
         int place = Ranks.place(ladder, player.getUUID()), others = looking() - (mine ? 1 : 0);
         return new Dock(rank(Ranks.of(ladder, player.getUUID())), team, Duel.refuses(player, Rules.NORMAL), others == 0 ? mine ? "Nobody else is looking yet" : "Be the first to look" : others == 1 ? "1 player looking now" : others + " players looking now",
-                place == 0 ? "See the best players" : "You're number " + place, live(Watch.live().size()), mine, Lobby.of(player.getUUID()) != null, Ranks.season());
+                place == 0 ? "See the best players" : "You're number " + place, live(Watch.live().size()), mine, Lobby.of(player.getUUID()) != null, Ranks.season(), Show.of(player));
     }
 
     private static String live(int fights) { return fights == 0 ? "No fight right now" : fights == 1 ? "1 fight right now" : fights + " fights right now"; }

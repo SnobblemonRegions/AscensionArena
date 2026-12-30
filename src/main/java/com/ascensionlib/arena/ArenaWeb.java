@@ -361,5 +361,11 @@ final class ArenaWeb {
                 run == null ? 0 : run.keeps(), run == null ? 0 : run.marked.size(), slots, view.result, view.asking, view.note, move, view.editor == null ? null : view.editor.shown(), at.equals("home") ? Duels.dock(player) : null, at.equals("home") ? Duels.stars(campaign(player.getUUID()).total(), Campaign.FIGHTS * Campaign.STARS) : "");
     }
 
+    /** Only while the menu itself is what they look at. */
+    static void refreshHome(ServerPlayer player) {
+        var view = VIEWS.get(player.getUUID());
+        if (view != null && page(player, view) instanceof Page page && page.at.equals("home")) WebUi.emit(player, "arenaView", page);
+    }
+
     static Page page(ServerPlayer player) { return page(player, VIEWS.computeIfAbsent(player.getUUID(), k -> new View())); }
 }

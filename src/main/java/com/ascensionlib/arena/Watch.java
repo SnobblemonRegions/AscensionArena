@@ -142,7 +142,10 @@ final class Watch {
     }
 
     private static void tick(MinecraftServer server) {
-        if (++ticks % 40 == 0) for (var player : server.getPlayerList().getPlayers()) Duels.refreshList(player);
+        if (++ticks % Show.EVERY == 0) {
+            for (var player : server.getPlayerList().getPlayers()) Duels.refreshList(player);
+            Show.tick(server);
+        }
         if (ticks % LOOK != 0 || STAND.isEmpty()) return;
         for (var one : List.copyOf(STAND.entrySet())) {
             var player = server.getPlayerList().getPlayer(one.getKey());
